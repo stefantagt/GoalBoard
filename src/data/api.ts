@@ -88,6 +88,12 @@ export async function setMilestoneCompleted(client: NeonClient, id: string, comp
   await write(client.from('milestones').update({ completed }).eq('id', id).select('id') as PromiseLike<QueryResult>, true)
 }
 
+export async function updateMilestone(client: NeonClient, id: string, title: string): Promise<void> {
+  const trimmed = title.trim()
+  if (!trimmed) throw new Error('Delmålet behöver en titel.')
+  await write(client.from('milestones').update({ title: trimmed }).eq('id', id).select('id') as PromiseLike<QueryResult>, true)
+}
+
 export async function deleteMilestone(client: NeonClient, id: string): Promise<void> {
   await write(client.from('milestones').delete().eq('id', id).select('id') as PromiseLike<QueryResult>, true)
 }
