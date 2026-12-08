@@ -20,6 +20,8 @@ export function GoalDetailPage() {
   const [editing, setEditing] = useState(false)
   const [draft, setDraft] = useState<GoalDraft | null>(null)
   const [milestoneTitle, setMilestoneTitle] = useState('')
+  const [editingMilestoneId, setEditingMilestoneId] = useState<string | null>(null)
+  const [editingMilestoneTitle, setEditingMilestoneTitle] = useState('')
   const [taskTitle, setTaskTitle] = useState('')
   const [taskDue, setTaskDue] = useState('')
   const [error, setError] = useState<string | null>(null)
@@ -112,16 +114,69 @@ export function GoalDetailPage() {
           </form>
           <ul className="mt-4 divide-y divide-line">
             {milestones.map((milestone) => (
-              <li key={milestone.id} className="flex items-center gap-3 py-3">
-                <input
-                  type="checkbox"
-                  className="h-5 w-5"
-                  checked={milestone.completed}
-                  onChange={() => void run(() => board.toggleMilestone(milestone.id, !milestone.completed))}
-                  aria-label={`Markera ${milestone.title}`}
-                />
-                <span className={`flex-1 text-sm ${milestone.completed ? 'text-muted line-through' : ''}`}>{milestone.title}</span>
-                <button type="button" className="min-h-11 px-2 text-xs text-muted" onClick={() => void run(() => board.removeMilestone(milestone.id))}>Ta bort</button>
+              <li key={milestone.id} className="py-3">
+                {editingMilestoneId === milestone.id ? (
+                  <form
+                    className="flex gap-2"
+                    onSubmit={(event) => {
+                      event.preventDefault()
+                      const title = editingMilestoneTitle
+                      void run(async () => {
+                        await board.saveMilestone(milestone.id, title)
+                        setEditingMilestoneId(null)
+                        setEditingMilestoneTitle('')
+                      })
+                    }}
+                  >
+                    <input
+                      className="min-h-11 flex-1 rounded-xl border border-line px-3 text-base"
+                      value={editingMilestoneTitle}
+                      onChange={(event) => setEditingMilestoneTitle(event.target.value)}
+                      onKeyDown={(event) => {
+                        if (event.key === 'Escape') {
+                          setEditingMilestoneId(null)
+                          setEditingMilestoneTitle('')
+                        }
+                      }}
+                      placeholder="Delmålstitel"
+                      aria-label="Redigera delmål"
+                      autoFocus
+                    />
+                    <Button type="submit">Spara</Button>
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      onClick={() => {
+                        setEditingMilestoneId(null)
+                        setEditingMilestoneTitle('')
+                      }}
+                    >
+                      Avbryt
+                    </Button>
+                  </form>
+                ) : (
+                  <div className="flex items-center gap-3">
+                    <input
+                      type="checkbox"
+                      className="h-5 w-5"
+                      checked={milestone.completed}
+                      onChange={() => void run(() => board.toggleMilestone(milestone.id, !milestone.completed))}
+                      aria-label={`Markera ${milestone.title}`}
+                    />
+                    <span className={`flex-1 text-sm ${milestone.completed ? 'text-muted line-through' : ''}`}>{milestone.title}</span>
+                    <button
+                      type="button"
+                      className="min-h-11 px-2 text-xs text-muted"
+                      onClick={() => {
+                        setEditingMilestoneId(milestone.id)
+                        setEditingMilestoneTitle(milestone.title)
+                      }}
+                    >
+                      Redigera
+                    </button>
+                    <button type="button" className="min-h-11 px-2 text-xs text-muted" onClick={() => void run(() => board.removeMilestone(milestone.id))}>Ta bort</button>
+                  </div>
+                )}
               </li>
             ))}
             {milestones.length === 0 ? <li className="py-3 text-sm text-muted">Inga delmål ännu.</li> : null}

@@ -13,6 +13,7 @@ import {
   setGoalStatus,
   setMilestoneCompleted,
   updateGoal,
+  updateMilestone,
   updateProject,
   updateTask,
   type BoardSnapshot,
@@ -31,6 +32,7 @@ type BoardContextValue = {
   removeGoal: (id: string) => Promise<void>
   createMilestone: (goalId: string, title: string) => Promise<void>
   toggleMilestone: (id: string, completed: boolean) => Promise<void>
+  saveMilestone: (id: string, title: string) => Promise<void>
   removeMilestone: (id: string) => Promise<void>
   createTask: (input: { goalId: string; title: string; dueDate?: string; weekFocus?: boolean }) => Promise<void>
   patchTask: (id: string, patch: Partial<Pick<Task, 'completed' | 'week_focus' | 'due_date'>>) => Promise<void>
@@ -89,6 +91,7 @@ export function BoardProvider({ client, children }: { client: NeonClient; childr
       createMilestone: (goalId, title) =>
         run(() => insertMilestone(client, goalId, title, nextSort(snapshot?.milestones ?? [], goalId))),
       toggleMilestone: (id, completed) => run(() => setMilestoneCompleted(client, id, completed)),
+      saveMilestone: (id, title) => run(() => updateMilestone(client, id, title)),
       removeMilestone: (id) => run(() => deleteMilestone(client, id)),
       createTask: (input) =>
         run(() =>
