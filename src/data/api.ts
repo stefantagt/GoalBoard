@@ -118,7 +118,7 @@ export async function insertTask(
 export async function updateTask(
   client: NeonClient,
   id: string,
-  patch: Partial<Pick<Task, 'title' | 'completed' | 'week_focus' | 'due_date'>>,
+  patch: Partial<Pick<Task, 'title' | 'completed' | 'week_focus' | 'due_date' | 'notes'>>,
 ): Promise<void> {
   await write(client.from('tasks').update(patch).eq('id', id).select('id') as PromiseLike<QueryResult>, true)
 }
@@ -260,7 +260,7 @@ function parseMilestone(value: unknown): Milestone[] {
   ]
 }
 
-function parseTask(value: unknown): Task[] {
+export function parseTask(value: unknown): Task[] {
   if (!isRecord(value) || typeof value.id !== 'string' || typeof value.goal_id !== 'string') return []
   return [
     {
@@ -272,6 +272,8 @@ function parseTask(value: unknown): Task[] {
       completed: Boolean(value.completed),
       week_focus: Boolean(value.week_focus),
       due_date: nullableString(value.due_date),
+      // Fallback till '' om kolumnen saknas eller är null (före migration).
+      notes: stringField(value.notes),
       sort_order: numberField(value.sort_order),
       created_at: stringField(value.created_at),
       updated_at: stringField(value.updated_at),

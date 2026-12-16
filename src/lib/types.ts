@@ -38,6 +38,7 @@ export type Task = {
   completed: boolean
   week_focus: boolean
   due_date: string | null
+  notes: string
   sort_order: number
   created_at: string
   updated_at: string
