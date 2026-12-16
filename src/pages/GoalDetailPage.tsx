@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { GoalFields, goalToDraft } from '../components/forms'
 import { GoalProgress } from '../components/GoalProgress'
+import { TaskNotes } from '../components/TaskNotes'
 import { Button, Card, Dialog, ErrorNote, PageHeader, StatusBadge, usePageTitle } from '../components/ui'
 import { useBoard } from '../data/BoardProvider'
 import { dueLabel, dueTone, formatDate } from '../lib/dates'
@@ -222,7 +223,7 @@ export function GoalDetailPage() {
                       ) : null}
                     </div>
                   </div>
-                  <div className="mt-2 flex gap-2 pl-8">
+                  <div className="mt-2 flex flex-wrap items-center gap-2 pl-8">
                     <button
                       type="button"
                       className={`min-h-10 rounded-full px-3 text-xs font-medium ${task.week_focus ? 'bg-sage-soft text-sage-deep' : 'bg-paper text-muted'}`}
@@ -231,6 +232,12 @@ export function GoalDetailPage() {
                       {task.week_focus ? 'I veckans fokus' : 'Lägg i veckan'}
                     </button>
                     <button type="button" className="min-h-10 px-2 text-xs text-muted" onClick={() => void run(() => board.removeTask(task.id))}>Ta bort</button>
+                  </div>
+                  <div className="mt-2 pl-8">
+                    <TaskNotes
+                      notes={task.notes}
+                      onSave={(notes) => board.patchTask(task.id, { notes })}
+                    />
                   </div>
                 </li>
               )
