@@ -72,9 +72,31 @@ export function WeekPage() {
         />
       ) : (
         <div className="grid gap-4">
-          <TaskGroup title="Att göra" tasks={open} goals={goals} onToggle={toggle} onEdit={openEdit} onDelete={setConfirmDelete} empty="Allt i veckans fokus är avbockat." />
+          <TaskGroup
+            title="Att göra"
+            tasks={open}
+            goals={goals}
+            onToggle={toggle}
+            onEdit={openEdit}
+            onDelete={(task) => {
+              setConfirmDelete(task)
+              setConfirmError(null)
+            }}
+            empty="Allt i veckans fokus är avbockat."
+          />
           {done.length > 0 ? (
-            <TaskGroup title="Klart" tasks={done} goals={goals} onToggle={toggle} onEdit={openEdit} onDelete={setConfirmDelete} empty="" />
+            <TaskGroup
+              title="Klart"
+              tasks={done}
+              goals={goals}
+              onToggle={toggle}
+              onEdit={openEdit}
+              onDelete={(task) => {
+                setConfirmDelete(task)
+                setConfirmError(null)
+              }}
+              empty=""
+            />
           ) : null}
         </div>
       )}
@@ -92,6 +114,11 @@ export function WeekPage() {
             className="grid gap-4"
             onSubmit={(event) => {
               event.preventDefault()
+              if (!editDraft.title.trim()) {
+                setError('Aktiviteten behöver en titel.')
+                return
+              }
+              setError(null)
               setConfirmSave(true)
               setConfirmError(null)
             }}
@@ -120,6 +147,7 @@ export function WeekPage() {
                 onChange={(event) => setEditDraft((current) => ({ ...current, dueDate: event.target.value }))}
               />
             </Field>
+            {error ? <ErrorNote>{error}</ErrorNote> : null}
             <Button type="submit">Spara ändringar</Button>
           </form>
         </Dialog>

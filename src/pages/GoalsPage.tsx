@@ -70,6 +70,7 @@ export function GoalsPage() {
     setEditDraft(goalToDraft(goal))
     setConfirmSave(false)
     setConfirmError(null)
+    setError(null)
   }
 
   return (
@@ -185,11 +186,17 @@ export function GoalsPage() {
             className="grid gap-5"
             onSubmit={(event) => {
               event.preventDefault()
+              if (!editDraft.title.trim()) {
+                setError('Målet behöver en titel.')
+                return
+              }
+              setError(null)
               setConfirmSave(true)
               setConfirmError(null)
             }}
           >
             <GoalFields draft={editDraft} onChange={setEditDraft} />
+            {error ? <ErrorNote>{error}</ErrorNote> : null}
             <Button type="submit">Spara ändringar</Button>
           </form>
         </Dialog>

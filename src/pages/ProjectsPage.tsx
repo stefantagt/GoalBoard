@@ -232,6 +232,11 @@ export function ProjectsPage() {
             error={error}
             pending={pending}
             onSave={(next) => {
+              if (!next.name.trim()) {
+                setError('Projektet behöver ett namn.')
+                return
+              }
+              setError(null)
               setPendingEditDraft(next)
               setConfirmSave(true)
               setConfirmError(null)

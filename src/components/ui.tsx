@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from 'react'
+import { isTopDialogLayer, popDialogLayer, pushDialogLayer } from '../lib/dialogStack'
 
 /** Stack so Escape and backdrop only close the topmost dialog. */
 const dialogStack: symbol[] = []
@@ -128,27 +129,30 @@ export function Dialog({
 }) {
   const titleId = useId()
   const layerId = useRef(Symbol('dialog'))
+  const onCloseRef = useRef(onClose)
+  onCloseRef.current = onClose
   const [zIndex] = useState(() => 50 + dialogStack.length)
 
+  // Mount-only: do not re-register when onClose identity changes, or nested
+  // confirm dialogs can lose top-of-stack (Escape would close the edit layer).
   useEffect(() => {
     const id = layerId.current
-    dialogStack.push(id)
+    pushDialogLayer(dialogStack, id)
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== 'Escape') return
-      if (dialogStack[dialogStack.length - 1] !== id) return
+      if (!isTopDialogLayer(dialogStack, id)) return
       event.stopPropagation()
-      onClose()
+      onCloseRef.current()
     }
     window.addEventListener('keydown', onKey)
     return () => {
       window.removeEventListener('keydown', onKey)
-      const index = dialogStack.indexOf(id)
-      if (index >= 0) dialogStack.splice(index, 1)
+      popDialogLayer(dialogStack, id)
     }
-  }, [onClose])
+  }, [])
 
   function closeIfTop() {
-    if (dialogStack[dialogStack.length - 1] === layerId.current) onClose()
+    if (isTopDialogLayer(dialogStack, layerId.current)) onCloseRef.current()
   }
 
   return (
@@ -168,7 +172,7 @@ export function Dialog({
           <h2 id={titleId} className="font-display text-3xl font-medium">
             {title}
           </h2>
-          <button type="button" className="rounded-full px-3 py-1 text-sm text-muted hover:bg-paper" onClick={onClose} aria-label="Stäng">
+          <button type="button" className="rounded-full px-3 py-1 text-sm text-muted hover:bg-paper" onClick={() => onCloseRef.current()} aria-label="Stäng">
             Stäng
           </button>
         </div>

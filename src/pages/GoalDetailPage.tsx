@@ -182,6 +182,11 @@ export function GoalDetailPage() {
                     className="flex gap-2"
                     onSubmit={(event) => {
                       event.preventDefault()
+                      if (!editingMilestoneTitle.trim()) {
+                        setError('Delmålet behöver en titel.')
+                        return
+                      }
+                      setError(null)
                       setConfirmSaveMilestone({ id: milestone.id, title: editingMilestoneTitle })
                       setConfirmError(null)
                     }}
@@ -386,11 +391,17 @@ export function GoalDetailPage() {
             className="grid gap-5"
             onSubmit={(event) => {
               event.preventDefault()
+              if (!draft.title.trim()) {
+                setError('Målet behöver en titel.')
+                return
+              }
+              setError(null)
               setConfirmSaveGoal(true)
               setConfirmError(null)
             }}
           >
             <GoalFields draft={draft} onChange={setDraft} />
+            {error ? <ErrorNote>{error}</ErrorNote> : null}
             <Button type="submit">Spara ändringar</Button>
           </form>
         </Dialog>
@@ -485,6 +496,11 @@ export function GoalDetailPage() {
             className="grid gap-4"
             onSubmit={(event) => {
               event.preventDefault()
+              if (!editTaskDraft.title.trim()) {
+                setError('Aktiviteten behöver en titel.')
+                return
+              }
+              setError(null)
               setConfirmSaveTask(true)
               setConfirmError(null)
             }}
@@ -513,6 +529,7 @@ export function GoalDetailPage() {
                 onChange={(event) => setEditTaskDraft((current) => ({ ...current, dueDate: event.target.value }))}
               />
             </Field>
+            {error ? <ErrorNote>{error}</ErrorNote> : null}
             <Button type="submit">Spara ändringar</Button>
           </form>
         </Dialog>
