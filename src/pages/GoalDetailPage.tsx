@@ -2,13 +2,14 @@ import { useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { GoalFields, goalToDraft } from '../components/forms'
 import { GoalProgress } from '../components/GoalProgress'
-import { TaskNotes } from '../components/TaskNotes'
-import { Button, Card, Dialog, ErrorNote, PageHeader, StatusBadge, usePageTitle } from '../components/ui'
+import { Button, Card, ConfirmDialog, Dialog, ErrorNote, Field, PageHeader, StatusBadge, fieldClass, usePageTitle } from '../components/ui'
 import { useBoard } from '../data/BoardProvider'
 import { dueLabel, dueTone, formatDate } from '../lib/dates'
 import { categoryLabel, goalStatusLabel, projectStatusLabel } from '../lib/labels'
 import { milestonesFor, projectsForGoal, tasksFor } from '../lib/select'
-import type { GoalDraft } from '../lib/types'
+import type { GoalDraft, Task } from '../lib/types'
+
+type TaskDraft = { title: string; notes: string; dueDate: string }
 
 export function GoalDetailPage() {
   const { goalId = '' } = useParams()
@@ -20,12 +21,20 @@ export function GoalDetailPage() {
   const projects = projectsForGoal(board.snapshot?.projects ?? [], goalId)
   const [editing, setEditing] = useState(false)
   const [draft, setDraft] = useState<GoalDraft | null>(null)
+  const [confirmSaveGoal, setConfirmSaveGoal] = useState(false)
   const [milestoneTitle, setMilestoneTitle] = useState('')
   const [editingMilestoneId, setEditingMilestoneId] = useState<string | null>(null)
   const [editingMilestoneTitle, setEditingMilestoneTitle] = useState('')
-  const [taskTitle, setTaskTitle] = useState('')
-  const [taskDue, setTaskDue] = useState('')
+  const [confirmSaveMilestone, setConfirmSaveMilestone] = useState<{ id: string; title: string } | null>(null)
+  const [confirmDeleteMilestone, setConfirmDeleteMilestone] = useState<{ id: string; title: string } | null>(null)
+  const [taskDraft, setTaskDraft] = useState<TaskDraft>({ title: '', notes: '', dueDate: '' })
+  const [editingTask, setEditingTask] = useState<Task | null>(null)
+  const [editTaskDraft, setEditTaskDraft] = useState<TaskDraft>({ title: '', notes: '', dueDate: '' })
+  const [confirmSaveTask, setConfirmSaveTask] = useState(false)
+  const [confirmDeleteTask, setConfirmDeleteTask] = useState<Task | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [confirmError, setConfirmError] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState(false)
   usePageTitle(goal?.title ?? 'Mål')
 
@@ -47,6 +56,31 @@ export function GoalDetailPage() {
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Kunde inte spara.')
     }
+  }
+
+  async function runConfirm(action: () => Promise<void>) {
+    setBusy(true)
+    setConfirmError(null)
+    try {
+      await action()
+      return true
+    } catch (err) {
+      setConfirmError(err instanceof Error ? err.message : 'Kunde inte spara.')
+      return false
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  function openEditTask(task: Task) {
+    setEditingTask(task)
+    setEditTaskDraft({
+      title: task.title,
+      notes: task.notes,
+      dueDate: task.due_date ?? '',
+    })
+    setConfirmSaveTask(false)
+    setConfirmError(null)
   }
 
   return (
@@ -79,7 +113,17 @@ export function GoalDetailPage() {
           </div>
         </dl>
         <div className="mt-5 flex flex-wrap gap-2">
-          <Button variant="secondary" onClick={() => { setDraft(goalToDraft(goal)); setEditing(true) }}>Redigera</Button>
+          <Button
+            variant="secondary"
+            onClick={() => {
+              setDraft(goalToDraft(goal))
+              setEditing(true)
+              setConfirmSaveGoal(false)
+              setConfirmError(null)
+            }}
+          >
+            Redigera
+          </Button>
           <Button
             variant="secondary"
             onClick={() => void run(() => board.changeGoalStatus(goal.id, goal.status === 'archived' ? 'active' : 'archived'))}
@@ -89,7 +133,15 @@ export function GoalDetailPage() {
           {goal.status !== 'completed' ? (
             <Button variant="secondary" onClick={() => void run(() => board.changeGoalStatus(goal.id, 'completed'))}>Markera som uppnått</Button>
           ) : null}
-          <Button variant="danger" onClick={() => setConfirmDelete(true)}>Ta bort</Button>
+          <Button
+            variant="danger"
+            onClick={() => {
+              setConfirmDelete(true)
+              setConfirmError(null)
+            }}
+          >
+            Ta bort
+          </Button>
         </div>
         {allTasksDone && goal.status === 'active' ? (
           <p className="mt-4 text-sm text-sage-deep">Alla aktiviteter är klara. Du kan markera målet som uppnått när det känns rätt.</p>
@@ -110,8 +162,17 @@ export function GoalDetailPage() {
               void run(() => board.createMilestone(goal.id, title))
             }}
           >
-            <input className="min-h-11 flex-1 rounded-xl border border-line px-3 text-base" value={milestoneTitle} onChange={(event) => setMilestoneTitle(event.target.value)} placeholder="Nytt delmål" aria-label="Nytt delmål" />
-            <Button type="submit">Lägg till</Button>
+            <div className="min-w-0 flex-1">
+              <Field label="Nytt delmål">
+                <input
+                  className={fieldClass}
+                  value={milestoneTitle}
+                  onChange={(event) => setMilestoneTitle(event.target.value)}
+                  placeholder="T.ex. Första utkastet klart"
+                />
+              </Field>
+            </div>
+            <Button type="submit" className="mt-7 shrink-0">Lägg till</Button>
           </form>
           <ul className="mt-4 divide-y divide-line">
             {milestones.map((milestone) => (
@@ -121,12 +182,8 @@ export function GoalDetailPage() {
                     className="flex gap-2"
                     onSubmit={(event) => {
                       event.preventDefault()
-                      const title = editingMilestoneTitle
-                      void run(async () => {
-                        await board.saveMilestone(milestone.id, title)
-                        setEditingMilestoneId(null)
-                        setEditingMilestoneTitle('')
-                      })
+                      setConfirmSaveMilestone({ id: milestone.id, title: editingMilestoneTitle })
+                      setConfirmError(null)
                     }}
                   >
                     <input
@@ -175,7 +232,16 @@ export function GoalDetailPage() {
                     >
                       Redigera
                     </button>
-                    <button type="button" className="min-h-11 px-2 text-xs text-muted" onClick={() => void run(() => board.removeMilestone(milestone.id))}>Ta bort</button>
+                    <button
+                      type="button"
+                      className="min-h-11 px-2 text-xs text-muted"
+                      onClick={() => {
+                        setConfirmDeleteMilestone({ id: milestone.id, title: milestone.title })
+                        setConfirmError(null)
+                      }}
+                    >
+                      Ta bort
+                    </button>
                   </div>
                 )}
               </li>
@@ -187,20 +253,50 @@ export function GoalDetailPage() {
         <Card>
           <h2 className="font-display text-2xl font-medium">Aktiviteter</h2>
           <form
-            className="mt-4 grid gap-2"
+            className="mt-4 grid gap-3"
             onSubmit={(event) => {
               event.preventDefault()
-              const title = taskTitle
-              const dueDate = taskDue
-              setTaskTitle('')
-              setTaskDue('')
-              void run(() => board.createTask({ goalId: goal.id, title, dueDate }))
+              const next = taskDraft
+              setTaskDraft({ title: '', notes: '', dueDate: '' })
+              void run(() =>
+                board.createTask({
+                  goalId: goal.id,
+                  title: next.title,
+                  notes: next.notes,
+                  dueDate: next.dueDate,
+                }),
+              )
             }}
           >
-            <input className="min-h-11 rounded-xl border border-line px-3 text-base" value={taskTitle} onChange={(event) => setTaskTitle(event.target.value)} placeholder="Ny aktivitet" aria-label="Ny aktivitet" />
-            <div className="flex gap-2">
-              <input className="min-h-11 flex-1 rounded-xl border border-line px-3 text-base" type="date" value={taskDue} onChange={(event) => setTaskDue(event.target.value)} aria-label="Datum för aktiviteten" />
-              <Button type="submit">Lägg till</Button>
+            <Field label="Aktivitet / Titel">
+              <input
+                className={fieldClass}
+                value={taskDraft.title}
+                onChange={(event) => setTaskDraft((current) => ({ ...current, title: event.target.value }))}
+                placeholder="Vad ska göras?"
+                required
+              />
+            </Field>
+            <Field label="Beskrivning / anteckning">
+              <textarea
+                className={`${fieldClass} min-h-20 resize-y`}
+                value={taskDraft.notes}
+                onChange={(event) => setTaskDraft((current) => ({ ...current, notes: event.target.value }))}
+                placeholder="Valfri beskrivning eller anteckning i fritext…"
+              />
+            </Field>
+            <div className="flex flex-wrap items-end gap-2">
+              <div className="min-w-0 flex-1">
+                <Field label="Datum" hint="Valfritt.">
+                  <input
+                    className={fieldClass}
+                    type="date"
+                    value={taskDraft.dueDate}
+                    onChange={(event) => setTaskDraft((current) => ({ ...current, dueDate: event.target.value }))}
+                  />
+                </Field>
+              </div>
+              <Button type="submit" className="shrink-0">Lägg till</Button>
             </div>
           </form>
           <ul className="mt-4 divide-y divide-line">
@@ -217,9 +313,12 @@ export function GoalDetailPage() {
                       aria-label={`Markera ${task.title}`}
                     />
                     <div className="min-w-0 flex-1">
-                      <p className={`text-sm ${task.completed ? 'text-muted line-through' : ''}`}>{task.title}</p>
+                      <p className={`text-sm font-medium ${task.completed ? 'text-muted line-through' : ''}`}>{task.title}</p>
                       {dueLabel(task.due_date) ? (
                         <p className={`text-xs ${tone === 'overdue' && !task.completed ? 'text-rose' : 'text-muted'}`}>{dueLabel(task.due_date)}</p>
+                      ) : null}
+                      {task.notes ? (
+                        <p className="mt-2 whitespace-pre-wrap text-xs leading-5 text-muted">{task.notes}</p>
                       ) : null}
                     </div>
                   </div>
@@ -231,13 +330,19 @@ export function GoalDetailPage() {
                     >
                       {task.week_focus ? 'I veckans fokus' : 'Lägg i veckan'}
                     </button>
-                    <button type="button" className="min-h-10 px-2 text-xs text-muted" onClick={() => void run(() => board.removeTask(task.id))}>Ta bort</button>
-                  </div>
-                  <div className="mt-2 pl-8">
-                    <TaskNotes
-                      notes={task.notes}
-                      onSave={(notes) => board.patchTask(task.id, { notes })}
-                    />
+                    <button type="button" className="min-h-10 px-2 text-xs text-muted" onClick={() => openEditTask(task)}>
+                      Redigera
+                    </button>
+                    <button
+                      type="button"
+                      className="min-h-10 px-2 text-xs text-muted"
+                      onClick={() => {
+                        setConfirmDeleteTask(task)
+                        setConfirmError(null)
+                      }}
+                    >
+                      Ta bort
+                    </button>
                   </div>
                 </li>
               )
@@ -269,15 +374,20 @@ export function GoalDetailPage() {
       </Card>
 
       {editing && draft ? (
-        <Dialog title="Redigera mål" onClose={() => setEditing(false)}>
+        <Dialog
+          title="Redigera mål"
+          onClose={() => {
+            if (busy) return
+            setEditing(false)
+            setConfirmSaveGoal(false)
+          }}
+        >
           <form
             className="grid gap-5"
             onSubmit={(event) => {
               event.preventDefault()
-              void run(async () => {
-                await board.saveGoal(goal.id, draft)
-                setEditing(false)
-              })
+              setConfirmSaveGoal(true)
+              setConfirmError(null)
             }}
           >
             <GoalFields draft={draft} onChange={setDraft} />
@@ -286,25 +396,167 @@ export function GoalDetailPage() {
         </Dialog>
       ) : null}
 
+      {confirmSaveGoal && draft ? (
+        <ConfirmDialog
+          title="Spara ändringar?"
+          description={`Är du säker på att du vill spara ändringarna för målet “${draft.title.trim() || goal.title}”?`}
+          confirmLabel="Spara"
+          variant="primary"
+          busy={busy}
+          error={confirmError}
+          onClose={() => setConfirmSaveGoal(false)}
+          onConfirm={() => {
+            void runConfirm(async () => {
+              await board.saveGoal(goal.id, draft)
+              setConfirmSaveGoal(false)
+              setEditing(false)
+            })
+          }}
+        />
+      ) : null}
+
       {confirmDelete ? (
-        <Dialog title="Ta bort målet?" onClose={() => setConfirmDelete(false)}>
-          <p className="text-sm leading-6 text-muted">Delmål och aktiviteter som hör till målet tas också bort. Det går inte att ångra.</p>
-          <div className="mt-5 flex gap-2">
-            <Button
-              variant="danger"
-              onClick={() => {
-                setConfirmDelete(false)
-                void run(async () => {
-                  await board.removeGoal(goal.id)
-                  navigate('/mal')
-                })
-              }}
-            >
-              Ta bort
-            </Button>
-            <Button variant="secondary" onClick={() => setConfirmDelete(false)}>Avbryt</Button>
-          </div>
+        <ConfirmDialog
+          title="Ta bort målet?"
+          description="Delmål och aktiviteter som hör till målet tas också bort. Det går inte att ångra."
+          confirmLabel="Ta bort"
+          variant="danger"
+          busy={busy}
+          error={confirmError}
+          onClose={() => setConfirmDelete(false)}
+          onConfirm={() => {
+            void runConfirm(async () => {
+              await board.removeGoal(goal.id)
+              setConfirmDelete(false)
+              navigate('/mal')
+            })
+          }}
+        />
+      ) : null}
+
+      {confirmSaveMilestone ? (
+        <ConfirmDialog
+          title="Spara ändringar?"
+          description={`Är du säker på att du vill spara ändringarna för delmålet “${confirmSaveMilestone.title.trim() || 'utan titel'}”?`}
+          confirmLabel="Spara"
+          variant="primary"
+          busy={busy}
+          error={confirmError}
+          onClose={() => setConfirmSaveMilestone(null)}
+          onConfirm={() => {
+            void runConfirm(async () => {
+              await board.saveMilestone(confirmSaveMilestone.id, confirmSaveMilestone.title)
+              setConfirmSaveMilestone(null)
+              setEditingMilestoneId(null)
+              setEditingMilestoneTitle('')
+            })
+          }}
+        />
+      ) : null}
+
+      {confirmDeleteMilestone ? (
+        <ConfirmDialog
+          title="Ta bort delmålet?"
+          description={`Är du säker på att du vill ta bort delmålet “${confirmDeleteMilestone.title}”? Det går inte att ångra.`}
+          confirmLabel="Ta bort"
+          variant="danger"
+          busy={busy}
+          error={confirmError}
+          onClose={() => setConfirmDeleteMilestone(null)}
+          onConfirm={() => {
+            void runConfirm(async () => {
+              await board.removeMilestone(confirmDeleteMilestone.id)
+              setConfirmDeleteMilestone(null)
+            })
+          }}
+        />
+      ) : null}
+
+      {editingTask ? (
+        <Dialog
+          title="Redigera aktivitet"
+          onClose={() => {
+            if (busy) return
+            setEditingTask(null)
+            setConfirmSaveTask(false)
+          }}
+        >
+          <form
+            className="grid gap-4"
+            onSubmit={(event) => {
+              event.preventDefault()
+              setConfirmSaveTask(true)
+              setConfirmError(null)
+            }}
+          >
+            <Field label="Titel">
+              <input
+                className={fieldClass}
+                value={editTaskDraft.title}
+                onChange={(event) => setEditTaskDraft((current) => ({ ...current, title: event.target.value }))}
+                required
+              />
+            </Field>
+            <Field label="Beskrivning / anteckning">
+              <textarea
+                className={`${fieldClass} min-h-24 resize-y`}
+                value={editTaskDraft.notes}
+                onChange={(event) => setEditTaskDraft((current) => ({ ...current, notes: event.target.value }))}
+                placeholder="Valfri beskrivning eller anteckning i fritext…"
+              />
+            </Field>
+            <Field label="Datum" hint="Valfritt.">
+              <input
+                className={fieldClass}
+                type="date"
+                value={editTaskDraft.dueDate}
+                onChange={(event) => setEditTaskDraft((current) => ({ ...current, dueDate: event.target.value }))}
+              />
+            </Field>
+            <Button type="submit">Spara ändringar</Button>
+          </form>
         </Dialog>
+      ) : null}
+
+      {confirmSaveTask && editingTask ? (
+        <ConfirmDialog
+          title="Spara ändringar?"
+          description={`Är du säker på att du vill spara ändringarna för aktiviteten “${editTaskDraft.title.trim() || editingTask.title}”?`}
+          confirmLabel="Spara"
+          variant="primary"
+          busy={busy}
+          error={confirmError}
+          onClose={() => setConfirmSaveTask(false)}
+          onConfirm={() => {
+            void runConfirm(async () => {
+              await board.patchTask(editingTask.id, {
+                title: editTaskDraft.title,
+                notes: editTaskDraft.notes,
+                due_date: editTaskDraft.dueDate || null,
+              })
+              setConfirmSaveTask(false)
+              setEditingTask(null)
+            })
+          }}
+        />
+      ) : null}
+
+      {confirmDeleteTask ? (
+        <ConfirmDialog
+          title="Ta bort aktiviteten?"
+          description={`Är du säker på att du vill ta bort aktiviteten “${confirmDeleteTask.title}”? Det går inte att ångra.`}
+          confirmLabel="Ta bort"
+          variant="danger"
+          busy={busy}
+          error={confirmError}
+          onClose={() => setConfirmDeleteTask(null)}
+          onConfirm={() => {
+            void runConfirm(async () => {
+              await board.removeTask(confirmDeleteTask.id)
+              setConfirmDeleteTask(null)
+            })
+          }}
+        />
       ) : null}
     </div>
   )

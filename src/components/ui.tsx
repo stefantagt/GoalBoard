@@ -1,4 +1,7 @@
-import { useEffect, type ButtonHTMLAttributes, type ReactNode } from 'react'
+import { useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from 'react'
+
+/** Stack so Escape and backdrop only close the topmost dialog. */
+const dialogStack: symbol[] = []
 
 export const fieldClass =
   'w-full rounded-xl border border-line bg-card px-3 py-2.5 text-base text-ink outline-none transition placeholder:text-muted/70 focus:border-sage focus:ring-2 focus:ring-sage/20'
@@ -123,25 +126,46 @@ export function Dialog({
   wide?: boolean
   children: ReactNode
 }) {
+  const titleId = useId()
+  const layerId = useRef(Symbol('dialog'))
+  const [zIndex] = useState(() => 50 + dialogStack.length)
+
   useEffect(() => {
+    const id = layerId.current
+    dialogStack.push(id)
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') onClose()
+      if (event.key !== 'Escape') return
+      if (dialogStack[dialogStack.length - 1] !== id) return
+      event.stopPropagation()
+      onClose()
     }
     window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
+    return () => {
+      window.removeEventListener('keydown', onKey)
+      const index = dialogStack.indexOf(id)
+      if (index >= 0) dialogStack.splice(index, 1)
+    }
   }, [onClose])
 
+  function closeIfTop() {
+    if (dialogStack[dialogStack.length - 1] === layerId.current) onClose()
+  }
+
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-ink/30 p-0 sm:items-center sm:p-4" onMouseDown={onClose}>
+    <div
+      className="fixed inset-0 flex items-end justify-center bg-ink/30 p-0 sm:items-center sm:p-4"
+      style={{ zIndex }}
+      onMouseDown={closeIfTop}
+    >
       <div
         role="dialog"
         aria-modal="true"
-        aria-labelledby="dialog-title"
+        aria-labelledby={titleId}
         className={`max-h-[92dvh] w-full overflow-y-auto rounded-t-3xl bg-card p-5 shadow-2xl sm:rounded-3xl ${wide ? 'sm:max-w-2xl' : 'sm:max-w-lg'}`}
         onMouseDown={(event) => event.stopPropagation()}
       >
         <div className="mb-5 flex items-start justify-between gap-4">
-          <h2 id="dialog-title" className="font-display text-3xl font-medium">
+          <h2 id={titleId} className="font-display text-3xl font-medium">
             {title}
           </h2>
           <button type="button" className="rounded-full px-3 py-1 text-sm text-muted hover:bg-paper" onClick={onClose} aria-label="Stäng">
@@ -151,6 +175,45 @@ export function Dialog({
         {children}
       </div>
     </div>
+  )
+}
+
+export function ConfirmDialog({
+  title,
+  description,
+  confirmLabel,
+  cancelLabel = 'Avbryt',
+  variant = 'primary',
+  busy = false,
+  error,
+  onConfirm,
+  onClose,
+}: {
+  title: string
+  description: ReactNode
+  confirmLabel: string
+  cancelLabel?: string
+  variant?: 'primary' | 'danger'
+  busy?: boolean
+  error?: string | null
+  onConfirm: () => void
+  onClose: () => void
+}) {
+  return (
+    <Dialog title={title} onClose={busy ? () => undefined : onClose}>
+      <div className="grid gap-4">
+        <p className="text-sm leading-6 text-muted">{description}</p>
+        {error ? <ErrorNote>{error}</ErrorNote> : null}
+        <div className="flex flex-wrap gap-2">
+          <Button variant={variant} disabled={busy} onClick={onConfirm}>
+            {busy ? 'Vänta…' : confirmLabel}
+          </Button>
+          <Button variant="secondary" disabled={busy} onClick={onClose}>
+            {cancelLabel}
+          </Button>
+        </div>
+      </div>
+    </Dialog>
   )
 }
 

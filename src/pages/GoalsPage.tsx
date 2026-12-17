@@ -1,12 +1,12 @@
 import { useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import { GoalFields } from '../components/forms'
+import { GoalFields, goalToDraft } from '../components/forms'
 import { GoalProgress } from '../components/GoalProgress'
-import { Button, Card, Dialog, EmptyState, ErrorNote, PageHeader, StatusBadge, usePageTitle } from '../components/ui'
+import { Button, Card, ConfirmDialog, Dialog, EmptyState, ErrorNote, PageHeader, StatusBadge, usePageTitle } from '../components/ui'
 import { useBoard } from '../data/BoardProvider'
 import { categoryLabel, goalCategories, goalStatusLabel } from '../lib/labels'
 import { milestonesFor, tasksFor, visibleGoals } from '../lib/select'
-import { emptyGoalDraft, type GoalCategory, type GoalDraft } from '../lib/types'
+import { emptyGoalDraft, type Goal, type GoalCategory, type GoalDraft } from '../lib/types'
 import { formatDate } from '../lib/dates'
 
 export function GoalsPage() {
@@ -16,8 +16,14 @@ export function GoalsPage() {
   const [category, setCategory] = useState<GoalCategory | 'alla'>('alla')
   const [showArchived, setShowArchived] = useState(false)
   const [draft, setDraft] = useState<GoalDraft>(emptyGoalDraft)
+  const [editing, setEditing] = useState<Goal | null>(null)
+  const [editDraft, setEditDraft] = useState<GoalDraft | null>(null)
+  const [confirmSave, setConfirmSave] = useState(false)
+  const [confirmDelete, setConfirmDelete] = useState<Goal | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [confirmError, setConfirmError] = useState<string | null>(null)
   const [pending, setPending] = useState(false)
+  const [busy, setBusy] = useState(false)
   const open = params.get('ny') === '1'
   const goals = board.snapshot?.goals ?? []
   const visible = useMemo(
@@ -43,6 +49,27 @@ export function GoalsPage() {
     } finally {
       setPending(false)
     }
+  }
+
+  async function runConfirm(action: () => Promise<void>) {
+    setBusy(true)
+    setConfirmError(null)
+    try {
+      await action()
+      return true
+    } catch (err) {
+      setConfirmError(err instanceof Error ? err.message : 'Kunde inte spara.')
+      return false
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  function openEdit(goal: Goal) {
+    setEditing(goal)
+    setEditDraft(goalToDraft(goal))
+    setConfirmSave(false)
+    setConfirmError(null)
   }
 
   return (
@@ -83,17 +110,21 @@ export function GoalsPage() {
         <div className="grid gap-3">
           {visible.map((goal) => {
             return (
-              <Link key={goal.id} to={`/mal/${goal.id}`}>
-                <Card className="transition hover:border-sage/40">
-                  <div className="flex items-start justify-between gap-3">
-                    <div>
-                      <p className="text-xs text-muted">{categoryLabel(goal.category)}</p>
-                      <h2 className="mt-1 text-lg font-medium">{goal.title}</h2>
-                    </div>
-                    <StatusBadge status={goal.status} label={goalStatusLabel(goal.status)} />
-                  </div>
-                  {goal.description ? <p className="mt-3 line-clamp-2 text-sm leading-6 text-muted">{goal.description}</p> : null}
-                  <div className="mt-4">
+              <Card key={goal.id} className="transition hover:border-sage/40">
+                <div className="flex items-start justify-between gap-3">
+                  <Link to={`/mal/${goal.id}`} className="min-w-0 flex-1">
+                    <p className="text-xs text-muted">{categoryLabel(goal.category)}</p>
+                    <h2 className="mt-1 text-lg font-medium">{goal.title}</h2>
+                  </Link>
+                  <StatusBadge status={goal.status} label={goalStatusLabel(goal.status)} />
+                </div>
+                {goal.description ? (
+                  <Link to={`/mal/${goal.id}`} className="mt-3 block">
+                    <p className="line-clamp-2 text-sm leading-6 text-muted">{goal.description}</p>
+                  </Link>
+                ) : null}
+                <div className="mt-4">
+                  <Link to={`/mal/${goal.id}`} className="block">
                     <GoalProgress
                       milestones={milestonesFor(board.snapshot?.milestones ?? [], goal.id)}
                       tasks={tasksFor(board.snapshot?.tasks ?? [], goal.id)}
@@ -101,9 +132,24 @@ export function GoalsPage() {
                       compact
                     />
                     <p className="mt-2 text-xs text-muted">Måldatum {formatDate(goal.target_date)}</p>
+                  </Link>
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    <Button variant="secondary" className="min-h-10 px-3 text-xs" onClick={() => openEdit(goal)}>
+                      Redigera
+                    </Button>
+                    <Button
+                      variant="danger"
+                      className="min-h-10 px-3 text-xs"
+                      onClick={() => {
+                        setConfirmDelete(goal)
+                        setConfirmError(null)
+                      }}
+                    >
+                      Ta bort
+                    </Button>
                   </div>
-                </Card>
-              </Link>
+                </div>
+              </Card>
             )
           })}
         </div>
@@ -123,6 +169,68 @@ export function GoalsPage() {
             <Button type="submit" disabled={pending}>{pending ? 'Sparar…' : 'Spara mål'}</Button>
           </form>
         </Dialog>
+      ) : null}
+
+      {editing && editDraft ? (
+        <Dialog
+          title="Redigera mål"
+          onClose={() => {
+            if (busy) return
+            setEditing(null)
+            setEditDraft(null)
+            setConfirmSave(false)
+          }}
+        >
+          <form
+            className="grid gap-5"
+            onSubmit={(event) => {
+              event.preventDefault()
+              setConfirmSave(true)
+              setConfirmError(null)
+            }}
+          >
+            <GoalFields draft={editDraft} onChange={setEditDraft} />
+            <Button type="submit">Spara ändringar</Button>
+          </form>
+        </Dialog>
+      ) : null}
+
+      {confirmSave && editing && editDraft ? (
+        <ConfirmDialog
+          title="Spara ändringar?"
+          description={`Är du säker på att du vill spara ändringarna för målet “${editDraft.title.trim() || editing.title}”?`}
+          confirmLabel="Spara"
+          variant="primary"
+          busy={busy}
+          error={confirmError}
+          onClose={() => setConfirmSave(false)}
+          onConfirm={() => {
+            void runConfirm(async () => {
+              await board.saveGoal(editing.id, editDraft)
+              setConfirmSave(false)
+              setEditing(null)
+              setEditDraft(null)
+            })
+          }}
+        />
+      ) : null}
+
+      {confirmDelete ? (
+        <ConfirmDialog
+          title="Ta bort målet?"
+          description={`Är du säker på att du vill ta bort målet “${confirmDelete.title}”? Delmål och aktiviteter som hör till målet tas också bort. Det går inte att ångra.`}
+          confirmLabel="Ta bort"
+          variant="danger"
+          busy={busy}
+          error={confirmError}
+          onClose={() => setConfirmDelete(null)}
+          onConfirm={() => {
+            void runConfirm(async () => {
+              await board.removeGoal(confirmDelete.id)
+              setConfirmDelete(null)
+            })
+          }}
+        />
       ) : null}
     </div>
   )
