@@ -3,7 +3,7 @@ import { useSearchParams } from 'react-router-dom'
 import { ArrowDown, ArrowUp } from 'lucide-react'
 import { ProjectFields, projectToDraft } from '../components/forms'
 import { LanguageLine, ProjectFacts } from '../components/ProjectFacts'
-import { Button, Card, Dialog, EmptyState, ErrorNote, PageHeader, StatusBadge, fieldClass, usePageTitle } from '../components/ui'
+import { Button, Card, ConfirmDialog, Dialog, EmptyState, ErrorNote, PageHeader, StatusBadge, fieldClass, usePageTitle } from '../components/ui'
 import { useBoard } from '../data/BoardProvider'
 import { projectStatusLabel, projectStatuses } from '../lib/labels'
 import { featureList, formatCount, isoDate, languageParts, parseProjectTable, planImport, type ImportPlan } from '../lib/projectImport'
@@ -44,6 +44,11 @@ export function ProjectsPage() {
     goal_id: params.get('mal') ?? '',
   }))
   const [editing, setEditing] = useState<Project | null>(null)
+  const [confirmSave, setConfirmSave] = useState(false)
+  const [pendingEditDraft, setPendingEditDraft] = useState<ProjectDraft | null>(null)
+  const [confirmDelete, setConfirmDelete] = useState<Project | null>(null)
+  const [confirmError, setConfirmError] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
   const [expanded, setExpanded] = useState<string | null>(null)
   const [importOpen, setImportOpen] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -94,6 +99,20 @@ export function ProjectsPage() {
       setError(err instanceof Error ? err.message : 'Kunde inte spara projektet.')
     } finally {
       setPending(false)
+    }
+  }
+
+  async function runConfirm(action: () => Promise<void>) {
+    setBusy(true)
+    setConfirmError(null)
+    try {
+      await action()
+      return true
+    } catch (err) {
+      setConfirmError(err instanceof Error ? err.message : 'Kunde inte spara projektet.')
+      return false
+    } finally {
+      setBusy(false)
     }
   }
 
@@ -151,9 +170,16 @@ export function ProjectsPage() {
           expanded={expanded}
           error={error}
           onToggle={setExpanded}
-          onEdit={(project) => { setEditing(project); setError(null) }}
+          onEdit={(project) => {
+            setEditing(project)
+            setConfirmSave(false)
+            setPendingEditDraft(null)
+            setError(null)
+            setConfirmError(null)
+          }}
           onDelete={(project) => {
-            if (window.confirm(`Ta bort projektet ${project.name}?`)) void save(() => board.removeProject(project.id), () => undefined)
+            setConfirmDelete(project)
+            setConfirmError(null)
           }}
         />
       ) : (
@@ -166,9 +192,16 @@ export function ProjectsPage() {
           expanded={expanded}
           error={error}
           onToggle={setExpanded}
-          onEdit={(project) => { setEditing(project); setError(null) }}
+          onEdit={(project) => {
+            setEditing(project)
+            setConfirmSave(false)
+            setPendingEditDraft(null)
+            setError(null)
+            setConfirmError(null)
+          }}
           onDelete={(project) => {
-            if (window.confirm(`Ta bort projektet ${project.name}?`)) void save(() => board.removeProject(project.id), () => undefined)
+            setConfirmDelete(project)
+            setConfirmError(null)
           }}
         />
       )}
@@ -184,15 +217,70 @@ export function ProjectsPage() {
       ) : null}
 
       {editing ? (
-        <Dialog title="Redigera projekt" onClose={() => setEditing(null)}>
+        <Dialog
+          title="Redigera projekt"
+          onClose={() => {
+            if (busy) return
+            setEditing(null)
+            setConfirmSave(false)
+            setPendingEditDraft(null)
+          }}
+        >
           <EditProject
             project={editing}
             goals={goals}
             error={error}
             pending={pending}
-            onSave={(next) => void save(() => board.saveProject(editing.id, next), () => setEditing(null))}
+            onSave={(next) => {
+              if (!next.name.trim()) {
+                setError('Projektet behöver ett namn.')
+                return
+              }
+              setError(null)
+              setPendingEditDraft(next)
+              setConfirmSave(true)
+              setConfirmError(null)
+            }}
           />
         </Dialog>
+      ) : null}
+
+      {confirmSave && editing && pendingEditDraft ? (
+        <ConfirmDialog
+          title="Spara ändringar?"
+          description={`Är du säker på att du vill spara ändringarna för projektet “${pendingEditDraft.name.trim() || editing.name}”?`}
+          confirmLabel="Spara"
+          variant="primary"
+          busy={busy}
+          error={confirmError}
+          onClose={() => setConfirmSave(false)}
+          onConfirm={() => {
+            void runConfirm(async () => {
+              await board.saveProject(editing.id, pendingEditDraft)
+              setConfirmSave(false)
+              setPendingEditDraft(null)
+              setEditing(null)
+            })
+          }}
+        />
+      ) : null}
+
+      {confirmDelete ? (
+        <ConfirmDialog
+          title="Ta bort projektet?"
+          description={`Är du säker på att du vill ta bort projektet “${confirmDelete.name}”? Det går inte att ångra.`}
+          confirmLabel="Ta bort"
+          variant="danger"
+          busy={busy}
+          error={confirmError}
+          onClose={() => setConfirmDelete(null)}
+          onConfirm={() => {
+            void runConfirm(async () => {
+              await board.removeProject(confirmDelete.id)
+              setConfirmDelete(null)
+            })
+          }}
+        />
       ) : null}
 
       {importOpen ? (

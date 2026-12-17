@@ -100,7 +100,7 @@ export async function deleteMilestone(client: NeonClient, id: string): Promise<v
 
 export async function insertTask(
   client: NeonClient,
-  input: { goalId: string; title: string; sortOrder: number; dueDate?: string; weekFocus?: boolean },
+  input: { goalId: string; title: string; sortOrder: number; dueDate?: string; weekFocus?: boolean; notes?: string },
 ): Promise<void> {
   const title = input.title.trim()
   if (!title) throw new Error('Aktiviteten behöver en titel.')
@@ -111,6 +111,7 @@ export async function insertTask(
       sort_order: input.sortOrder,
       due_date: input.dueDate || null,
       week_focus: input.weekFocus ?? false,
+      notes: input.notes ?? '',
     }) as PromiseLike<QueryResult>,
   )
 }
@@ -120,7 +121,13 @@ export async function updateTask(
   id: string,
   patch: Partial<Pick<Task, 'title' | 'completed' | 'week_focus' | 'due_date' | 'notes'>>,
 ): Promise<void> {
-  await write(client.from('tasks').update(patch).eq('id', id).select('id') as PromiseLike<QueryResult>, true)
+  const payload = { ...patch }
+  if (payload.title !== undefined) {
+    const title = payload.title.trim()
+    if (!title) throw new Error('Aktiviteten behöver en titel.')
+    payload.title = title
+  }
+  await write(client.from('tasks').update(payload).eq('id', id).select('id') as PromiseLike<QueryResult>, true)
 }
 
 export async function deleteTask(client: NeonClient, id: string): Promise<void> {
