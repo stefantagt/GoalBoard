@@ -1,12 +1,11 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Button, Card, ConfirmDialog, Dialog, EmptyState, ErrorNote, Field, PageHeader, fieldClass, usePageTitle } from '../components/ui'
+import { TaskManageDialog } from '../components/TaskDialogs'
+import { TaskRow } from '../components/TaskRow'
+import { Button, Card, EmptyState, ErrorNote, PageHeader, usePageTitle } from '../components/ui'
 import { useBoard } from '../data/BoardProvider'
-import { dueLabel, dueTone } from '../lib/dates'
 import { weekTasks } from '../lib/select'
 import type { Task } from '../lib/types'
-
-type TaskDraft = { title: string; notes: string; dueDate: string }
 
 export function WeekPage() {
   usePageTitle('Veckans fokus')
@@ -14,19 +13,25 @@ export function WeekPage() {
   const [error, setError] = useState<string | null>(null)
   const [confirmError, setConfirmError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
-  const [editingTask, setEditingTask] = useState<Task | null>(null)
-  const [editDraft, setEditDraft] = useState<TaskDraft>({ title: '', notes: '', dueDate: '' })
-  const [confirmSave, setConfirmSave] = useState(false)
-  const [confirmDelete, setConfirmDelete] = useState<Task | null>(null)
+  const [viewingTask, setViewingTask] = useState<Task | null>(null)
   const goals = board.snapshot?.goals ?? []
-  const tasks = weekTasks(board.snapshot?.tasks ?? [], goals)
+  const allTasks = board.snapshot?.tasks ?? []
+  const tasks = weekTasks(allTasks, goals)
   const open = tasks.filter((task) => !task.completed)
   const done = tasks.filter((task) => task.completed)
+  // Resolve from the full snapshot so toggling week_focus off does not freeze a stale copy.
+  const liveTask = viewingTask
+    ? allTasks.find((item) => item.id === viewingTask.id) ?? null
+    : null
 
-  async function toggle(id: string, completed: boolean) {
+  useEffect(() => {
+    if (viewingTask && !liveTask) setViewingTask(null)
+  }, [viewingTask, liveTask])
+
+  async function run(action: () => Promise<void>) {
     setError(null)
     try {
-      await board.patchTask(id, { completed })
+      await action()
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Kunde inte uppdatera aktiviteten.')
     }
@@ -46,24 +51,13 @@ export function WeekPage() {
     }
   }
 
-  function openEdit(task: Task) {
-    setEditingTask(task)
-    setEditDraft({
-      title: task.title,
-      notes: task.notes,
-      dueDate: task.due_date ?? '',
-    })
-    setConfirmSave(false)
-    setConfirmError(null)
-  }
-
   return (
     <div>
       <PageHeader
         title="Veckans fokus"
         lede="Aktiviteter du själv har markerat för veckan. Bocka av dem här, utan kalender eller påminnelser."
       />
-      {error ? <div className="mb-4"><ErrorNote>{error}</ErrorNote></div> : null}
+      {error && !viewingTask ? <div className="mb-4"><ErrorNote>{error}</ErrorNote></div> : null}
       {tasks.length === 0 ? (
         <EmptyState
           title="Inget är markerat för veckan"
@@ -76,11 +70,11 @@ export function WeekPage() {
             title="Att göra"
             tasks={open}
             goals={goals}
-            onToggle={toggle}
-            onEdit={openEdit}
-            onDelete={(task) => {
-              setConfirmDelete(task)
+            onToggle={(id, completed) => void run(() => board.patchTask(id, { completed }))}
+            onOpen={(task) => {
+              setViewingTask(task)
               setConfirmError(null)
+              setError(null)
             }}
             empty="Allt i veckans fokus är avbockat."
           />
@@ -89,11 +83,11 @@ export function WeekPage() {
               title="Klart"
               tasks={done}
               goals={goals}
-              onToggle={toggle}
-              onEdit={openEdit}
-              onDelete={(task) => {
-                setConfirmDelete(task)
+              onToggle={(id, completed) => void run(() => board.patchTask(id, { completed }))}
+              onOpen={(task) => {
+                setViewingTask(task)
                 setConfirmError(null)
+                setError(null)
               }}
               empty=""
             />
@@ -101,95 +95,37 @@ export function WeekPage() {
         </div>
       )}
 
-      {editingTask ? (
-        <Dialog
-          title="Redigera aktivitet"
+      {liveTask ? (
+        <TaskManageDialog
+          task={liveTask}
+          goalTitle={goals.find((goal) => goal.id === liveTask.goal_id)?.title}
+          busy={busy}
+          confirmError={confirmError}
+          formError={error}
           onClose={() => {
             if (busy) return
-            setEditingTask(null)
-            setConfirmSave(false)
+            setViewingTask(null)
           }}
-        >
-          <form
-            className="grid gap-4"
-            onSubmit={(event) => {
-              event.preventDefault()
-              if (!editDraft.title.trim()) {
-                setError('Aktiviteten behöver en titel.')
-                return
-              }
-              setError(null)
-              setConfirmSave(true)
-              setConfirmError(null)
-            }}
-          >
-            <Field label="Titel">
-              <input
-                className={fieldClass}
-                value={editDraft.title}
-                onChange={(event) => setEditDraft((current) => ({ ...current, title: event.target.value }))}
-                required
-              />
-            </Field>
-            <Field label="Beskrivning / anteckning">
-              <textarea
-                className={`${fieldClass} min-h-24 resize-y`}
-                value={editDraft.notes}
-                onChange={(event) => setEditDraft((current) => ({ ...current, notes: event.target.value }))}
-                placeholder="Valfri beskrivning eller anteckning i fritext…"
-              />
-            </Field>
-            <Field label="Datum" hint="Valfritt.">
-              <input
-                className={fieldClass}
-                type="date"
-                value={editDraft.dueDate}
-                onChange={(event) => setEditDraft((current) => ({ ...current, dueDate: event.target.value }))}
-              />
-            </Field>
-            {error ? <ErrorNote>{error}</ErrorNote> : null}
-            <Button type="submit">Spara ändringar</Button>
-          </form>
-        </Dialog>
-      ) : null}
-
-      {confirmSave && editingTask ? (
-        <ConfirmDialog
-          title="Spara ändringar?"
-          description={`Är du säker på att du vill spara ändringarna för aktiviteten “${editDraft.title.trim() || editingTask.title}”?`}
-          confirmLabel="Spara"
-          variant="primary"
-          busy={busy}
-          error={confirmError}
-          onClose={() => setConfirmSave(false)}
-          onConfirm={() => {
-            void runConfirm(async () => {
-              await board.patchTask(editingTask.id, {
-                title: editDraft.title,
-                notes: editDraft.notes,
-                due_date: editDraft.dueDate || null,
+          onToggleCompleted={(completed) => void run(() => board.patchTask(liveTask.id, { completed }))}
+          onToggleWeekFocus={(weekFocus) => void run(() => board.patchTask(liveTask.id, { week_focus: weekFocus }))}
+          onClearFormError={() => setError(null)}
+          onClearConfirmError={() => setConfirmError(null)}
+          onSave={async (draft) => {
+            const ok = await runConfirm(async () => {
+              await board.patchTask(liveTask.id, {
+                title: draft.title,
+                notes: draft.notes,
+                due_date: draft.dueDate || null,
               })
-              setConfirmSave(false)
-              setEditingTask(null)
             })
+            return ok
           }}
-        />
-      ) : null}
-
-      {confirmDelete ? (
-        <ConfirmDialog
-          title="Ta bort aktiviteten?"
-          description={`Är du säker på att du vill ta bort aktiviteten “${confirmDelete.title}”? Det går inte att ångra.`}
-          confirmLabel="Ta bort"
-          variant="danger"
-          busy={busy}
-          error={confirmError}
-          onClose={() => setConfirmDelete(null)}
-          onConfirm={() => {
-            void runConfirm(async () => {
-              await board.removeTask(confirmDelete.id)
-              setConfirmDelete(null)
+          onDelete={async () => {
+            const ok = await runConfirm(async () => {
+              await board.removeTask(liveTask.id)
+              setViewingTask(null)
             })
+            return ok
           }}
         />
       ) : null}
@@ -202,16 +138,14 @@ function TaskGroup({
   tasks,
   goals,
   onToggle,
-  onEdit,
-  onDelete,
+  onOpen,
   empty,
 }: {
   title: string
   tasks: Task[]
   goals: { id: string; title: string }[]
   onToggle: (id: string, completed: boolean) => void
-  onEdit: (task: Task) => void
-  onDelete: (task: Task) => void
+  onOpen: (task: Task) => void
   empty: string
 }) {
   return (
@@ -221,39 +155,14 @@ function TaskGroup({
       <ul className="mt-2 divide-y divide-line">
         {tasks.map((task) => {
           const goal = goals.find((item) => item.id === task.goal_id)
-          const tone = dueTone(task.due_date)
           return (
-            <li key={task.id} className="py-3">
-              <div className="flex items-start gap-3">
-                <input
-                  type="checkbox"
-                  className="mt-1 h-5 w-5"
-                  checked={task.completed}
-                  onChange={() => onToggle(task.id, !task.completed)}
-                  aria-label={`Markera ${task.title}`}
-                />
-                <div className="min-w-0 flex-1">
-                  <p className={`text-sm font-medium ${task.completed ? 'text-muted line-through' : ''}`}>{task.title}</p>
-                  <p className="text-xs text-muted">
-                    <Link to={`/mal/${task.goal_id}`} className="underline-offset-2 hover:underline">{goal?.title}</Link>
-                    {dueLabel(task.due_date) ? (
-                      <span className={tone === 'overdue' && !task.completed ? ' text-rose' : ''}> · {dueLabel(task.due_date)}</span>
-                    ) : null}
-                  </p>
-                  {task.notes ? (
-                    <p className="mt-2 whitespace-pre-wrap text-xs leading-5 text-muted">{task.notes}</p>
-                  ) : null}
-                  <div className="mt-2 flex flex-wrap gap-2">
-                    <button type="button" className="min-h-10 px-2 text-xs text-muted" onClick={() => onEdit(task)}>
-                      Redigera
-                    </button>
-                    <button type="button" className="min-h-10 px-2 text-xs text-muted" onClick={() => onDelete(task)}>
-                      Ta bort
-                    </button>
-                  </div>
-                </div>
-              </div>
-            </li>
+            <TaskRow
+              key={task.id}
+              task={task}
+              meta={goal?.title}
+              onToggleCompleted={(completed) => onToggle(task.id, completed)}
+              onOpen={() => onOpen(task)}
+            />
           )
         })}
       </ul>

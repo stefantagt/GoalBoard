@@ -1,14 +1,7 @@
 import { describe, expect, it } from 'vitest'
+import { validateMilestoneTitle } from './titleValidation'
 
 describe('milestone title validation', () => {
-  function validateMilestoneTitle(title: string): { valid: boolean; error?: string } {
-    const trimmed = title.trim()
-    if (!trimmed) {
-      return { valid: false, error: 'Delmålet behöver en titel.' }
-    }
-    return { valid: true }
-  }
-
   it('rejects empty title', () => {
     expect(validateMilestoneTitle('').valid).toBe(false)
     expect(validateMilestoneTitle('').error).toBe('Delmålet behöver en titel.')

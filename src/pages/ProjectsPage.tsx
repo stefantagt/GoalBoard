@@ -9,8 +9,9 @@ import { projectStatusLabel, projectStatuses } from '../lib/labels'
 import { featureList, formatCount, isoDate, languageParts, parseProjectTable, planImport, type ImportPlan } from '../lib/projectImport'
 import { projectCountLabel, sortProjects, type ProjectSort, type ProjectSortKey } from '../lib/projectSort'
 import { visibleProjects } from '../lib/select'
+import { validateProjectName } from '../lib/titleValidation'
 import { safeHttpUrl } from '../lib/urls'
-import { emptyProjectDraft, type Goal, type Milestone, type Project, type ProjectDraft, type ProjectStatus, type Task } from '../lib/types'
+import { emptyProjectDraft, type Goal, type Project, type ProjectDraft, type ProjectStatus } from '../lib/types'
 
 const viewKey = 'goalboard-project-view'
 const columnKey = 'goalboard-project-columns'
@@ -43,13 +44,13 @@ export function ProjectsPage() {
     ...emptyProjectDraft(),
     goal_id: params.get('mal') ?? '',
   }))
+  const [viewing, setViewing] = useState<Project | null>(null)
   const [editing, setEditing] = useState<Project | null>(null)
   const [confirmSave, setConfirmSave] = useState(false)
   const [pendingEditDraft, setPendingEditDraft] = useState<ProjectDraft | null>(null)
   const [confirmDelete, setConfirmDelete] = useState<Project | null>(null)
   const [confirmError, setConfirmError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
-  const [expanded, setExpanded] = useState<string | null>(null)
   const [importOpen, setImportOpen] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [pending, setPending] = useState(false)
@@ -57,8 +58,11 @@ export function ProjectsPage() {
   const linkedGoal = params.get('mal') ?? ''
   const projects = board.snapshot?.projects ?? []
   const goals = board.snapshot?.goals ?? []
+  const milestones = board.snapshot?.milestones ?? []
+  const tasks = board.snapshot?.tasks ?? []
   const visible = visibleProjects(projects, status)
   const activeColumns = optionalColumns.filter((column) => columns.includes(column.id)).map((column) => column.id)
+  const liveViewing = viewing ? projects.find((project) => project.id === viewing.id) ?? viewing : null
 
   useEffect(() => {
     if (!creating || !linkedGoal) return
@@ -87,6 +91,20 @@ export function ProjectsPage() {
     setParams(params, { replace: true })
     setDraft(emptyProjectDraft())
     setError(null)
+  }
+
+  function openProject(project: Project) {
+    setViewing(project)
+    setError(null)
+    setConfirmError(null)
+  }
+
+  function openEdit(project: Project) {
+    setEditing(project)
+    setConfirmSave(false)
+    setPendingEditDraft(null)
+    setError(null)
+    setConfirmError(null)
   }
 
   async function save(action: () => Promise<void>, after: () => void) {
@@ -162,47 +180,14 @@ export function ProjectsPage() {
           action={<Button onClick={() => setParams({ ny: '1' })}>Skapa ditt första projekt</Button>}
         />
       ) : view === 'cards' ? (
-        <CardList
-          projects={visible}
-          goals={goals}
-          milestones={board.snapshot?.milestones ?? []}
-          tasks={board.snapshot?.tasks ?? []}
-          expanded={expanded}
-          error={error}
-          onToggle={setExpanded}
-          onEdit={(project) => {
-            setEditing(project)
-            setConfirmSave(false)
-            setPendingEditDraft(null)
-            setError(null)
-            setConfirmError(null)
-          }}
-          onDelete={(project) => {
-            setConfirmDelete(project)
-            setConfirmError(null)
-          }}
-        />
+        <CardList projects={visible} error={error} onOpen={openProject} />
       ) : (
         <ProjectTable
           projects={visible}
           goals={goals}
-          milestones={board.snapshot?.milestones ?? []}
-          tasks={board.snapshot?.tasks ?? []}
           columns={activeColumns}
-          expanded={expanded}
           error={error}
-          onToggle={setExpanded}
-          onEdit={(project) => {
-            setEditing(project)
-            setConfirmSave(false)
-            setPendingEditDraft(null)
-            setError(null)
-            setConfirmError(null)
-          }}
-          onDelete={(project) => {
-            setConfirmDelete(project)
-            setConfirmError(null)
-          }}
+          onOpen={openProject}
         />
       )}
 
@@ -213,6 +198,44 @@ export function ProjectsPage() {
             {error ? <ErrorNote>{error}</ErrorNote> : null}
             <Button type="submit" disabled={pending}>{pending ? 'Sparar…' : 'Spara projekt'}</Button>
           </form>
+        </Dialog>
+      ) : null}
+
+      {liveViewing ? (
+        <Dialog
+          title={liveViewing.name}
+          wide
+          onClose={() => {
+            if (busy || editing || confirmDelete) return
+            setViewing(null)
+          }}
+        >
+          <div className="grid gap-5">
+            <div className="flex flex-wrap items-center gap-2">
+              <StatusBadge status={liveViewing.status} label={projectStatusLabel(liveViewing.status)} />
+            </div>
+            <ProjectFacts
+              project={liveViewing}
+              goal={goals.find((goal) => goal.id === liveViewing.goal_id) ?? null}
+              milestones={milestones}
+              tasks={tasks}
+              showDescription
+            />
+            <div className="flex flex-wrap gap-2">
+              <Button variant="secondary" onClick={() => openEdit(liveViewing)}>
+                Redigera
+              </Button>
+              <Button
+                variant="danger"
+                onClick={() => {
+                  setConfirmDelete(liveViewing)
+                  setConfirmError(null)
+                }}
+              >
+                Ta bort
+              </Button>
+            </div>
+          </div>
         </Dialog>
       ) : null}
 
@@ -232,8 +255,9 @@ export function ProjectsPage() {
             error={error}
             pending={pending}
             onSave={(next) => {
-              if (!next.name.trim()) {
-                setError('Projektet behöver ett namn.')
+              const check = validateProjectName(next.name)
+              if (!check.valid) {
+                setError(check.error ?? 'Projektet behöver ett namn.')
                 return
               }
               setError(null)
@@ -278,6 +302,7 @@ export function ProjectsPage() {
             void runConfirm(async () => {
               await board.removeProject(confirmDelete.id)
               setConfirmDelete(null)
+              setViewing(null)
             })
           }}
         />
@@ -298,36 +323,38 @@ export function ProjectsPage() {
 
 function CardList({
   projects,
-  goals,
-  milestones,
-  tasks,
-  expanded,
   error,
-  onToggle,
-  onEdit,
-  onDelete,
-}: ProjectCollectionProps) {
+  onOpen,
+}: {
+  projects: Project[]
+  error: string | null
+  onOpen: (project: Project) => void
+}) {
   return (
     <div className="grid gap-3">
       {error ? <ErrorNote>{error}</ErrorNote> : null}
       {projects.map((project) => {
-        const open = expanded === project.id
         const stack = project.tech_stack.split(',').map((item) => item.trim()).filter(Boolean)
         return (
-          <Card key={project.id}>
-            <ProjectButton project={project} open={open} onToggle={() => onToggle(open ? null : project.id)} />
-            {stack.length > 0 ? (
-              <div className="mt-3 flex flex-wrap gap-2">
-                {stack.map((item) => (
-                  <span key={item} className="rounded-full bg-paper px-2.5 py-1 text-xs text-muted">{item}</span>
-                ))}
-              </div>
-            ) : null}
-            {open ? (
-              <div className="mt-4 border-t border-line pt-4">
-                <ProjectBody project={project} goals={goals} milestones={milestones} tasks={tasks} onEdit={() => onEdit(project)} onDelete={() => onDelete(project)} />
-              </div>
-            ) : null}
+          <Card key={project.id} className="transition hover:border-sage/40">
+            <button
+              type="button"
+              className="-m-1 flex w-[calc(100%+0.5rem)] items-start justify-between gap-3 rounded-2xl p-1 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage/30"
+              onClick={() => onOpen(project)}
+            >
+              <span className="min-w-0">
+                <span className="block text-lg font-medium">{project.name}</span>
+                <span className="mt-1 block text-sm text-muted">{project.description || 'Ingen beskrivning'}</span>
+                {stack.length > 0 ? (
+                  <span className="mt-3 flex flex-wrap gap-2">
+                    {stack.map((item) => (
+                      <span key={item} className="rounded-full bg-paper px-2.5 py-1 text-xs text-muted">{item}</span>
+                    ))}
+                  </span>
+                ) : null}
+              </span>
+              <StatusBadge status={project.status} label={projectStatusLabel(project.status)} />
+            </button>
           </Card>
         )
       })}
@@ -338,15 +365,16 @@ function CardList({
 function ProjectTable({
   projects,
   goals,
-  milestones,
-  tasks,
   columns,
-  expanded,
   error,
-  onToggle,
-  onEdit,
-  onDelete,
-}: ProjectCollectionProps & { columns: ProjectColumn[] }) {
+  onOpen,
+}: {
+  projects: Project[]
+  goals: Goal[]
+  columns: ProjectColumn[]
+  error: string | null
+  onOpen: (project: Project) => void
+}) {
   const [sort, setSort] = useState<ProjectSort>({ key: 'name', direction: 'asc' })
   const sortKeys = useMemo(() => new Set<ProjectSortKey>(['name', 'description', 'status', ...columns]), [columns])
   const activeSort = sortKeys.has(sort.key) ? sort : { key: 'name' as const, direction: sort.direction }
@@ -385,22 +413,29 @@ function ProjectTable({
           </thead>
           <tbody>
             {sorted.map((project, index) => {
-              const open = expanded === project.id
+              const linkedGoal = goalTitle(goals, project)
               return (
-                <ProjectRows
-                  key={project.id}
-                  index={index + 1}
-                  project={project}
-                  columns={columns}
-                  open={open}
-                  goals={goals}
-                  milestones={milestones}
-                  tasks={tasks}
-                  goalTitle={goalTitle(goals, project)}
-                  onToggle={() => onToggle(open ? null : project.id)}
-                  onEdit={() => onEdit(project)}
-                  onDelete={() => onDelete(project)}
-                />
+                <tr key={project.id} className="border-b border-line last:border-b-0">
+                  <td className="px-4 py-3 align-top text-muted tabular-nums">{index + 1}</td>
+                  <td className="px-4 py-3 align-top">
+                    <button type="button" className="text-left font-medium hover:text-sage" onClick={() => onOpen(project)}>
+                      {project.name}
+                    </button>
+                  </td>
+                  <td className="max-w-md px-4 py-3 align-top text-muted">
+                    <button type="button" className="line-clamp-2 text-left hover:text-ink" onClick={() => onOpen(project)}>
+                      {project.description || 'Ingen beskrivning'}
+                    </button>
+                  </td>
+                  <td className="px-4 py-3 align-top whitespace-nowrap">
+                    <StatusBadge status={project.status} label={projectStatusLabel(project.status)} />
+                  </td>
+                  {columns.map((column) => (
+                    <td key={column} className={`max-w-56 px-4 py-3 align-top text-muted ${column === 'notes' || column === 'stack' ? '' : 'whitespace-nowrap'}`}>
+                      <ColumnValue project={project} column={column} goalTitle={linkedGoal} />
+                    </td>
+                  ))}
+                </tr>
               )
             })}
           </tbody>
@@ -408,22 +443,26 @@ function ProjectTable({
       </div>
       <div className="grid gap-3 md:hidden">
         {sorted.map((project, index) => {
-          const open = expanded === project.id
           const linkedGoal = goalTitle(goals, project)
           return (
             <Card key={project.id} className="p-4">
-              <div className="flex gap-3">
+              <button
+                type="button"
+                className="flex w-full gap-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage/30"
+                onClick={() => onOpen(project)}
+              >
                 <span className="pt-1 text-xs text-muted tabular-nums">{index + 1}</span>
-                <div className="min-w-0 flex-1">
-                  <ProjectButton project={project} open={open} clamp onToggle={() => onToggle(open ? null : project.id)} />
+                <span className="min-w-0 flex-1">
+                  <span className="flex items-start justify-between gap-3">
+                    <span>
+                      <span className="block text-lg font-medium">{project.name}</span>
+                      <span className="mt-1 block line-clamp-2 text-sm text-muted">{project.description || 'Ingen beskrivning'}</span>
+                    </span>
+                    <StatusBadge status={project.status} label={projectStatusLabel(project.status)} />
+                  </span>
                   <MobileMeta project={project} columns={columns} goalTitle={linkedGoal} />
-                  {open ? (
-                    <div className="mt-4 border-t border-line pt-4">
-                      <ProjectBody project={project} goals={goals} milestones={milestones} tasks={tasks} showDescription onEdit={() => onEdit(project)} onDelete={() => onDelete(project)} />
-                    </div>
-                  ) : null}
-                </div>
-              </div>
+                </span>
+              </button>
             </Card>
           )
         })}
@@ -454,75 +493,6 @@ function SortHeader({
   )
 }
 
-function ProjectRows({
-  index,
-  project,
-  columns,
-  open,
-  goals,
-  milestones,
-  tasks,
-  goalTitle,
-  onToggle,
-  onEdit,
-  onDelete,
-}: {
-  index: number
-  project: Project
-  columns: ProjectColumn[]
-  open: boolean
-  goals: Goal[]
-  milestones: Milestone[]
-  tasks: Task[]
-  goalTitle: string | null
-  onToggle: () => void
-  onEdit: () => void
-  onDelete: () => void
-}) {
-  return (
-    <>
-      <tr className="border-b border-line last:border-b-0">
-        <td className="px-4 py-3 align-top text-muted tabular-nums">{index}</td>
-        <td className="px-4 py-3 align-top">
-          <button type="button" className="text-left font-medium" aria-expanded={open} onClick={onToggle}>
-            {project.name}
-          </button>
-        </td>
-        <td className="max-w-md px-4 py-3 align-top text-muted">
-          <span className="line-clamp-2">{project.description || 'Ingen beskrivning'}</span>
-        </td>
-        <td className="px-4 py-3 align-top whitespace-nowrap">
-          <StatusBadge status={project.status} label={projectStatusLabel(project.status)} />
-        </td>
-        {columns.map((column) => (
-          <td key={column} className={`max-w-56 px-4 py-3 align-top text-muted ${column === 'notes' || column === 'stack' ? '' : 'whitespace-nowrap'}`}>
-            <ColumnValue project={project} column={column} goalTitle={goalTitle} />
-          </td>
-        ))}
-      </tr>
-      {open ? (
-        <tr className="border-b border-line bg-paper/60">
-          <td className="px-4 py-4" colSpan={4 + columns.length}>
-            <ProjectBody project={project} goals={goals} milestones={milestones} tasks={tasks} showDescription onEdit={onEdit} onDelete={onDelete} />
-          </td>
-        </tr>
-      ) : null}
-    </>
-  )
-}
-
-function ProjectButton({ project, open, clamp = false, onToggle }: { project: Project; open: boolean; clamp?: boolean; onToggle: () => void }) {
-  return (
-    <button type="button" className="flex w-full items-start justify-between gap-3 text-left" aria-expanded={open} onClick={onToggle}>
-      <span>
-        <span className="block text-lg font-medium">{project.name}</span>
-        <span className={`mt-1 block text-sm text-muted ${clamp ? 'line-clamp-2' : ''}`}>{project.description || 'Ingen beskrivning'}</span>
-      </span>
-      <StatusBadge status={project.status} label={projectStatusLabel(project.status)} />
-    </button>
-  )
-}
-
 function MobileMeta({ project, columns, goalTitle: linkedGoal }: { project: Project; columns: ProjectColumn[]; goalTitle: string | null }) {
   const text = columns
     .filter((column) => column !== 'language')
@@ -535,35 +505,6 @@ function MobileMeta({ project, columns, goalTitle: linkedGoal }: { project: Proj
     <div className="mt-2 text-xs text-muted">
       {hasLanguage ? <LanguageLine primary={project.primary_language} languages={project.languages} limit={2} /> : null}
       {text ? <p className="truncate">{text}</p> : null}
-    </div>
-  )
-}
-
-function ProjectBody({
-  project,
-  goals,
-  milestones,
-  tasks,
-  showDescription = false,
-  onEdit,
-  onDelete,
-}: {
-  project: Project
-  goals: Goal[]
-  milestones: Milestone[]
-  tasks: Task[]
-  showDescription?: boolean
-  onEdit: () => void
-  onDelete: () => void
-}) {
-  const goal = goals.find((item) => item.id === project.goal_id) ?? null
-  return (
-    <div>
-      <ProjectFacts project={project} goal={goal} milestones={milestones} tasks={tasks} showDescription={showDescription} />
-      <div className="mt-4 flex gap-2">
-        <Button variant="secondary" onClick={onEdit}>Redigera</Button>
-        <Button variant="danger" onClick={onDelete}>Ta bort</Button>
-      </div>
     </div>
   )
 }
@@ -729,18 +670,6 @@ function Filter({ active, onClick, children }: { active: boolean; onClick: () =>
       {children}
     </button>
   )
-}
-
-type ProjectCollectionProps = {
-  projects: Project[]
-  goals: Goal[]
-  milestones: Milestone[]
-  tasks: Task[]
-  expanded: string | null
-  error: string | null
-  onToggle: (id: string | null) => void
-  onEdit: (project: Project) => void
-  onDelete: (project: Project) => void
 }
 
 function goalTitle(goals: { id: string; title: string }[], project: Project): string | null {
