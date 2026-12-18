@@ -3,9 +3,9 @@ import { readNeonConfig, looksLikeSecret } from './config'
 import { toUserMessage } from './errors'
 import { dueLabel } from './dates'
 import { progressSlices } from './progress'
-import { importantGoals, nextTasks, weekTasks } from './select'
+import { importantGoals, nextTasks, visibleGoals, weekTasks } from './select'
 import type { Goal, Task } from './types'
-import { normalizeHttpUrl, safeHttpUrl } from './urls'
+import { normalizeHttpUrl, parseGoalStatusParam, safeHttpUrl } from './urls'
 
 describe('progressSlices', () => {
   it('keeps milestones and activities as separate measures', () => {
@@ -83,6 +83,18 @@ describe('urls', () => {
     expect(safeHttpUrl('javascript:alert(1)')).toBeNull()
     expect(safeHttpUrl('')).toBeNull()
   })
+
+  it('parses valid goal status query values and ignores invalid ones', () => {
+    expect(parseGoalStatusParam('active')).toBe('active')
+    expect(parseGoalStatusParam('completed')).toBe('completed')
+    expect(parseGoalStatusParam('paused')).toBe('paused')
+    expect(parseGoalStatusParam('archived')).toBe('archived')
+    expect(parseGoalStatusParam('all')).toBe('all')
+    expect(parseGoalStatusParam(null)).toBeNull()
+    expect(parseGoalStatusParam('')).toBeNull()
+    expect(parseGoalStatusParam('unknown')).toBeNull()
+    expect(parseGoalStatusParam('ACTIVE')).toBeNull()
+  })
 })
 
 describe('selectors', () => {
@@ -109,6 +121,14 @@ describe('selectors', () => {
 
   it('keeps weekly focus off archived goals', () => {
     expect(weekTasks(tasks, goals).map((item) => item.id)).toEqual(['t2'])
+  })
+
+  it('filters goals by status from the URL while keeping the default archive rule', () => {
+    expect(visibleGoals(goals, 'alla', false, 'active').map((item) => item.id)).toEqual(['a', 'b'])
+    expect(visibleGoals(goals, 'alla', false, 'completed').map((item) => item.id)).toEqual(['c'])
+    expect(visibleGoals(goals, 'alla', false, 'archived').map((item) => item.id)).toEqual(['d'])
+    expect(visibleGoals(goals, 'alla', false, 'all').map((item) => item.id)).toEqual(['a', 'b', 'c', 'd'])
+    expect(visibleGoals(goals, 'alla', false, null).map((item) => item.id)).toEqual(['a', 'b', 'c'])
   })
 })
 
