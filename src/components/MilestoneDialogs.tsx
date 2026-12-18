@@ -1,7 +1,8 @@
 import { useState } from 'react'
+import { hasStringDraftChanges } from '../lib/draftChanges'
 import { validateMilestoneTitle } from '../lib/titleValidation'
 import type { Milestone } from '../lib/types'
-import { Button, ConfirmDialog, Dialog, ErrorNote, Field, fieldClass } from './ui'
+import { Button, ConfirmDialog, Dialog, ErrorNote, Field, UnsavedChangesDialog, fieldClass } from './ui'
 
 /** Compact milestone row: checkbox and clickable text are siblings. */
 export function MilestoneRow({
@@ -48,32 +49,82 @@ export function CreateMilestoneDialog({
   pending?: boolean
   error?: string | null
   onClose: () => void
-  onSubmit: () => void
+  onSubmit: () => Promise<boolean>
 }) {
+  const [unsavedOpen, setUnsavedOpen] = useState(false)
+  const [unsavedError, setUnsavedError] = useState<string | null>(null)
+  const [saving, setSaving] = useState(false)
+  const dirty = hasStringDraftChanges(title, '')
+  const blocked = Boolean(pending) || saving
+
+  function requestClose() {
+    if (blocked) return
+    if (dirty) {
+      setUnsavedError(null)
+      setUnsavedOpen(true)
+      return
+    }
+    onClose()
+  }
+
+  async function saveFromUnsaved() {
+    setSaving(true)
+    setUnsavedError(null)
+    try {
+      const ok = await onSubmit()
+      if (ok) setUnsavedOpen(false)
+      else setUnsavedOpen(false)
+    } catch (err) {
+      setUnsavedError(err instanceof Error ? err.message : 'Kunde inte spara delmålet.')
+    } finally {
+      setSaving(false)
+    }
+  }
+
   return (
-    <Dialog title="Nytt delmål" onClose={onClose}>
-      <form
-        className="grid gap-4"
-        onSubmit={(event) => {
-          event.preventDefault()
-          onSubmit()
-        }}
-      >
-        <Field label="Titel">
-          <input
-            className={fieldClass}
-            value={title}
-            onChange={(event) => onChange(event.target.value)}
-            placeholder="T.ex. Första utkastet klart"
-            required
-          />
-        </Field>
-        {error ? <ErrorNote>{error}</ErrorNote> : null}
-        <Button type="submit" disabled={pending}>
-          {pending ? 'Sparar…' : 'Spara delmål'}
-        </Button>
-      </form>
-    </Dialog>
+    <>
+      <Dialog title="Nytt delmål" onClose={requestClose}>
+        <form
+          className="grid gap-4"
+          onSubmit={(event) => {
+            event.preventDefault()
+            void onSubmit()
+          }}
+        >
+          <Field label="Titel">
+            <input
+              className={fieldClass}
+              value={title}
+              onChange={(event) => onChange(event.target.value)}
+              placeholder="T.ex. Första utkastet klart"
+              required
+            />
+          </Field>
+          {error ? <ErrorNote>{error}</ErrorNote> : null}
+          <Button type="submit" disabled={pending}>
+            {pending ? 'Sparar…' : 'Spara delmål'}
+          </Button>
+        </form>
+      </Dialog>
+
+      {unsavedOpen ? (
+        <UnsavedChangesDialog
+          busy={blocked}
+          error={unsavedError ?? error}
+          onSave={() => void saveFromUnsaved()}
+          onDiscard={() => {
+            if (blocked) return
+            setUnsavedOpen(false)
+            onClose()
+          }}
+          onContinue={() => {
+            if (blocked) return
+            setUnsavedOpen(false)
+            setUnsavedError(null)
+          }}
+        />
+      ) : null}
+    </>
   )
 }
 
@@ -104,27 +155,88 @@ export function MilestoneManageDialog({
 }: MilestoneManageDialogProps) {
   const [mode, setMode] = useState<'view' | 'edit'>('view')
   const [title, setTitle] = useState(milestone.title)
+  const [baseline, setBaseline] = useState(milestone.title)
   const [localError, setLocalError] = useState<string | null>(null)
   const [confirmSave, setConfirmSave] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState(false)
+  const [unsavedIntent, setUnsavedIntent] = useState<'close' | 'cancel-edit' | null>(null)
+  const [unsavedError, setUnsavedError] = useState<string | null>(null)
+  const [savingUnsaved, setSavingUnsaved] = useState(false)
   const error = localError ?? formError
+  const dirty = mode === 'edit' && hasStringDraftChanges(title, baseline)
+  const blocked = busy || savingUnsaved
 
-  function closeIfIdle() {
-    if (busy) return
+  function leaveEdit() {
+    setMode('view')
+    setLocalError(null)
+    setConfirmSave(false)
+    setUnsavedIntent(null)
+    setUnsavedError(null)
+  }
+
+  function requestClose() {
+    if (blocked) return
+    if (confirmSave || confirmDelete || unsavedIntent) return
+    if (mode === 'edit' && dirty) {
+      setUnsavedError(null)
+      setUnsavedIntent('close')
+      return
+    }
     onClose()
+  }
+
+  function requestCancelEdit() {
+    if (blocked) return
+    if (dirty) {
+      setUnsavedError(null)
+      setUnsavedIntent('cancel-edit')
+      return
+    }
+    leaveEdit()
   }
 
   function startEdit() {
     setTitle(milestone.title)
+    setBaseline(milestone.title)
     setLocalError(null)
     onClearFormError?.()
     setConfirmSave(false)
+    setUnsavedIntent(null)
     setMode('edit')
+  }
+
+  async function saveFromUnsaved() {
+    const check = validateMilestoneTitle(title)
+    if (!check.valid) {
+      setUnsavedError(check.error ?? 'Delmålet behöver en titel.')
+      return
+    }
+    setSavingUnsaved(true)
+    setUnsavedError(null)
+    onClearFormError?.()
+    try {
+      const ok = await onSave(title)
+      if (!ok) {
+        setUnsavedIntent(null)
+        setLocalError('Kunde inte spara delmålet.')
+        return
+      }
+      const intent = unsavedIntent
+      setUnsavedIntent(null)
+      if (intent === 'cancel-edit') {
+        setBaseline(title)
+        leaveEdit()
+      } else onClose()
+    } catch (err) {
+      setUnsavedError(err instanceof Error ? err.message : 'Kunde inte spara delmålet.')
+    } finally {
+      setSavingUnsaved(false)
+    }
   }
 
   return (
     <>
-      <Dialog title={mode === 'edit' ? 'Redigera delmål' : 'Delmål'} onClose={closeIfIdle}>
+      <Dialog title={mode === 'edit' ? 'Redigera delmål' : 'Delmål'} onClose={requestClose}>
         {mode === 'view' ? (
           <div className="grid gap-5">
             <h3 className={`text-lg font-medium ${milestone.completed ? 'text-muted line-through' : ''}`}>
@@ -184,15 +296,7 @@ export function MilestoneManageDialog({
             {error ? <ErrorNote>{error}</ErrorNote> : null}
             <div className="flex flex-wrap gap-2">
               <Button type="submit">Spara ändringar</Button>
-              <Button
-                type="button"
-                variant="secondary"
-                onClick={() => {
-                  setMode('view')
-                  setLocalError(null)
-                  setConfirmSave(false)
-                }}
-              >
+              <Button type="button" variant="secondary" onClick={requestCancelEdit}>
                 Avbryt
               </Button>
             </div>
@@ -213,6 +317,7 @@ export function MilestoneManageDialog({
             void onSave(title).then((ok) => {
               if (!ok) return
               setConfirmSave(false)
+              setBaseline(title)
               setMode('view')
             })
           }}
@@ -233,6 +338,26 @@ export function MilestoneManageDialog({
               if (!ok) return
               setConfirmDelete(false)
             })
+          }}
+        />
+      ) : null}
+
+      {unsavedIntent ? (
+        <UnsavedChangesDialog
+          busy={blocked}
+          error={unsavedError}
+          onSave={() => void saveFromUnsaved()}
+          onDiscard={() => {
+            if (blocked) return
+            const intent = unsavedIntent
+            setUnsavedIntent(null)
+            if (intent === 'cancel-edit') leaveEdit()
+            else onClose()
+          }}
+          onContinue={() => {
+            if (blocked) return
+            setUnsavedIntent(null)
+            setUnsavedError(null)
           }}
         />
       ) : null}

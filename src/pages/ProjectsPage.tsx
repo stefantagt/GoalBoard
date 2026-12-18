@@ -3,8 +3,9 @@ import { useSearchParams } from 'react-router-dom'
 import { ArrowDown, ArrowUp } from 'lucide-react'
 import { ProjectFields, projectToDraft } from '../components/forms'
 import { LanguageLine, ProjectFacts } from '../components/ProjectFacts'
-import { Button, Card, ConfirmDialog, Dialog, EmptyState, ErrorNote, PageHeader, StatusBadge, fieldClass, usePageTitle } from '../components/ui'
+import { Button, Card, ConfirmDialog, Dialog, EmptyState, ErrorNote, PageHeader, StatusBadge, UnsavedChangesDialog, fieldClass, usePageTitle } from '../components/ui'
 import { useBoard } from '../data/BoardProvider'
+import { hasDraftChanges } from '../lib/draftChanges'
 import { projectStatusLabel, projectStatuses } from '../lib/labels'
 import { featureList, formatCount, isoDate, languageParts, parseProjectTable, planImport, type ImportPlan } from '../lib/projectImport'
 import { projectCountLabel, sortProjects, type ProjectSort, type ProjectSortKey } from '../lib/projectSort'
@@ -44,6 +45,10 @@ export function ProjectsPage() {
     ...emptyProjectDraft(),
     goal_id: params.get('mal') ?? '',
   }))
+  const [createBaseline, setCreateBaseline] = useState<ProjectDraft>(() => ({
+    ...emptyProjectDraft(),
+    goal_id: params.get('mal') ?? '',
+  }))
   const [viewing, setViewing] = useState<Project | null>(null)
   const [editing, setEditing] = useState<Project | null>(null)
   const [confirmSave, setConfirmSave] = useState(false)
@@ -54,6 +59,8 @@ export function ProjectsPage() {
   const [importOpen, setImportOpen] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [pending, setPending] = useState(false)
+  const [unsavedCreateOpen, setUnsavedCreateOpen] = useState(false)
+  const [unsavedCreateError, setUnsavedCreateError] = useState<string | null>(null)
   const creating = params.get('ny') === '1'
   const linkedGoal = params.get('mal') ?? ''
   const projects = board.snapshot?.projects ?? []
@@ -67,6 +74,7 @@ export function ProjectsPage() {
   useEffect(() => {
     if (!creating || !linkedGoal) return
     setDraft((current) => ({ ...current, goal_id: linkedGoal }))
+    setCreateBaseline((current) => ({ ...current, goal_id: linkedGoal }))
   }, [creating, linkedGoal])
 
   useEffect(() => {
@@ -89,8 +97,42 @@ export function ProjectsPage() {
     params.delete('ny')
     params.delete('mal')
     setParams(params, { replace: true })
-    setDraft(emptyProjectDraft())
+    const empty = emptyProjectDraft()
+    setDraft(empty)
+    setCreateBaseline(empty)
     setError(null)
+    setUnsavedCreateOpen(false)
+    setUnsavedCreateError(null)
+  }
+
+  function requestCloseCreate() {
+    if (pending) return
+    if (hasDraftChanges(draft, createBaseline)) {
+      setUnsavedCreateError(null)
+      setUnsavedCreateOpen(true)
+      return
+    }
+    closeCreate()
+  }
+
+  async function createProject(): Promise<boolean> {
+    const check = validateProjectName(draft.name)
+    if (!check.valid) {
+      setError(check.error ?? 'Projektet behöver ett namn.')
+      return false
+    }
+    setPending(true)
+    setError(null)
+    try {
+      await board.createProject(draft)
+      closeCreate()
+      return true
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Kunde inte spara projektet.')
+      return false
+    } finally {
+      setPending(false)
+    }
   }
 
   function openProject(project: Project) {
@@ -192,13 +234,40 @@ export function ProjectsPage() {
       )}
 
       {creating ? (
-        <Dialog title="Nytt projekt" onClose={closeCreate}>
-          <form className="grid gap-5" onSubmit={(event) => { event.preventDefault(); void save(() => board.createProject(draft), closeCreate) }}>
+        <Dialog title="Nytt projekt" onClose={requestCloseCreate}>
+          <form
+            className="grid gap-5"
+            onSubmit={(event) => {
+              event.preventDefault()
+              void createProject()
+            }}
+          >
             <ProjectFields draft={draft} goals={goals} onChange={setDraft} />
             {error ? <ErrorNote>{error}</ErrorNote> : null}
             <Button type="submit" disabled={pending}>{pending ? 'Sparar…' : 'Spara projekt'}</Button>
           </form>
         </Dialog>
+      ) : null}
+
+      {creating && unsavedCreateOpen ? (
+        <UnsavedChangesDialog
+          busy={pending}
+          error={unsavedCreateError ?? error}
+          onSave={() => {
+            void createProject().then((ok) => {
+              if (!ok) setUnsavedCreateOpen(false)
+            })
+          }}
+          onDiscard={() => {
+            if (pending) return
+            closeCreate()
+          }}
+          onContinue={() => {
+            if (pending) return
+            setUnsavedCreateOpen(false)
+            setUnsavedCreateError(null)
+          }}
+        />
       ) : null}
 
       {liveViewing ? (
@@ -240,33 +309,50 @@ export function ProjectsPage() {
       ) : null}
 
       {editing ? (
-        <Dialog
-          title="Redigera projekt"
+        <EditProjectDialog
+          project={editing}
+          goals={goals}
+          busy={busy}
+          formError={error}
+          onClearFormError={() => setError(null)}
+          onClearConfirmError={() => setConfirmError(null)}
           onClose={() => {
             if (busy) return
             setEditing(null)
             setConfirmSave(false)
             setPendingEditDraft(null)
+            setError(null)
           }}
-        >
-          <EditProject
-            project={editing}
-            goals={goals}
-            error={error}
-            pending={pending}
-            onSave={(next) => {
-              const check = validateProjectName(next.name)
-              if (!check.valid) {
-                setError(check.error ?? 'Projektet behöver ett namn.')
-                return
-              }
-              setError(null)
-              setPendingEditDraft(next)
-              setConfirmSave(true)
-              setConfirmError(null)
-            }}
-          />
-        </Dialog>
+          onRequestConfirmSave={(next) => {
+            const check = validateProjectName(next.name)
+            if (!check.valid) {
+              setError(check.error ?? 'Projektet behöver ett namn.')
+              return
+            }
+            setError(null)
+            setPendingEditDraft(next)
+            setConfirmSave(true)
+            setConfirmError(null)
+          }}
+          onSaveDirect={async (next) => {
+            const check = validateProjectName(next.name)
+            if (!check.valid) {
+              return { ok: false, validation: true, error: check.error ?? 'Projektet behöver ett namn.' }
+            }
+            const ok = await runConfirm(async () => {
+              await board.saveProject(editing.id, next)
+            })
+            if (!ok) {
+              setError('Kunde inte spara projektet.')
+              return { ok: false, error: 'Kunde inte spara projektet.' }
+            }
+            setConfirmSave(false)
+            setPendingEditDraft(null)
+            setEditing(null)
+            setError(null)
+            return { ok: true }
+          }}
+        />
       ) : null}
 
       {confirmSave && editing && pendingEditDraft ? (
@@ -641,26 +727,111 @@ function ColumnPicker({
   )
 }
 
-function EditProject({
+function EditProjectDialog({
   project,
   goals,
-  error,
-  pending,
-  onSave,
+  busy,
+  formError,
+  onClose,
+  onRequestConfirmSave,
+  onSaveDirect,
+  onClearFormError,
+  onClearConfirmError,
 }: {
   project: Project
   goals: { id: string; title: string }[]
-  error: string | null
-  pending: boolean
-  onSave: (draft: ProjectDraft) => void
+  busy: boolean
+  formError: string | null
+  onClose: () => void
+  onRequestConfirmSave: (draft: ProjectDraft) => void
+  onSaveDirect: (draft: ProjectDraft) => Promise<{ ok: boolean; error?: string; validation?: boolean }>
+  onClearFormError: () => void
+  onClearConfirmError: () => void
 }) {
   const [draft, setDraft] = useState(() => projectToDraft(project))
+  const [baseline] = useState(() => projectToDraft(project))
+  const [unsavedIntent, setUnsavedIntent] = useState<'close' | null>(null)
+  const [unsavedError, setUnsavedError] = useState<string | null>(null)
+  const [savingUnsaved, setSavingUnsaved] = useState(false)
+  const dirty = hasDraftChanges(draft, baseline)
+  const blocked = busy || savingUnsaved
+  const error = formError
+
+  function requestClose() {
+    if (blocked) return
+    if (unsavedIntent) return
+    if (dirty) {
+      setUnsavedError(null)
+      setUnsavedIntent('close')
+      return
+    }
+    onClose()
+  }
+
+  async function saveFromUnsaved() {
+    setSavingUnsaved(true)
+    setUnsavedError(null)
+    onClearFormError()
+    try {
+      const result = await onSaveDirect(draft)
+      if (!result.ok) {
+        if (result.validation) {
+          setUnsavedError(result.error ?? 'Projektet behöver ett namn.')
+          return
+        }
+        setUnsavedIntent(null)
+        return
+      }
+      setUnsavedIntent(null)
+    } catch (err) {
+      setUnsavedError(err instanceof Error ? err.message : 'Kunde inte spara projektet.')
+    } finally {
+      setSavingUnsaved(false)
+    }
+  }
+
   return (
-    <form className="grid gap-5" onSubmit={(event) => { event.preventDefault(); onSave(draft) }}>
-      <ProjectFields draft={draft} goals={goals} onChange={setDraft} />
-      {error ? <ErrorNote>{error}</ErrorNote> : null}
-      <Button type="submit" disabled={pending}>{pending ? 'Sparar…' : 'Spara ändringar'}</Button>
-    </form>
+    <>
+      <Dialog title="Redigera projekt" onClose={requestClose}>
+        <form
+          className="grid gap-5"
+          onSubmit={(event) => {
+            event.preventDefault()
+            onClearConfirmError()
+            onRequestConfirmSave(draft)
+          }}
+        >
+          <ProjectFields draft={draft} goals={goals} onChange={setDraft} />
+          {error ? <ErrorNote>{error}</ErrorNote> : null}
+          <div className="flex flex-wrap gap-2">
+            <Button type="submit" disabled={blocked}>
+              Spara ändringar
+            </Button>
+            <Button type="button" variant="secondary" disabled={blocked} onClick={requestClose}>
+              Avbryt
+            </Button>
+          </div>
+        </form>
+      </Dialog>
+
+      {unsavedIntent ? (
+        <UnsavedChangesDialog
+          busy={blocked}
+          error={unsavedError}
+          onSave={() => void saveFromUnsaved()}
+          onDiscard={() => {
+            if (blocked) return
+            setUnsavedIntent(null)
+            onClose()
+          }}
+          onContinue={() => {
+            if (blocked) return
+            setUnsavedIntent(null)
+            setUnsavedError(null)
+          }}
+        />
+      ) : null}
+    </>
   )
 }
 

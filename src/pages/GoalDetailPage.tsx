@@ -9,9 +9,10 @@ import {
 } from '../components/MilestoneDialogs'
 import { CreateTaskDialog, emptyTaskDraft, TaskManageDialog, type TaskDraft } from '../components/TaskDialogs'
 import { TaskRow } from '../components/TaskRow'
-import { Button, Card, ConfirmDialog, Dialog, ErrorNote, PageHeader, StatusBadge, usePageTitle } from '../components/ui'
+import { Button, Card, ConfirmDialog, Dialog, ErrorNote, PageHeader, StatusBadge, UnsavedChangesDialog, usePageTitle } from '../components/ui'
 import { useBoard } from '../data/BoardProvider'
 import { formatDate } from '../lib/dates'
+import { hasDraftChanges } from '../lib/draftChanges'
 import { categoryLabel, goalStatusLabel, projectStatusLabel } from '../lib/labels'
 import { milestonesFor, projectsForGoal, tasksFor } from '../lib/select'
 import { validateGoalTitle, validateMilestoneTitle, validateTaskTitle } from '../lib/titleValidation'
@@ -28,8 +29,12 @@ export function GoalDetailPage() {
 
   const [managingGoal, setManagingGoal] = useState(false)
   const [draft, setDraft] = useState<GoalDraft | null>(null)
+  const [goalBaseline, setGoalBaseline] = useState<GoalDraft | null>(null)
   const [confirmSaveGoal, setConfirmSaveGoal] = useState(false)
   const [confirmDeleteGoal, setConfirmDeleteGoal] = useState(false)
+  const [unsavedGoalOpen, setUnsavedGoalOpen] = useState(false)
+  const [unsavedGoalError, setUnsavedGoalError] = useState<string | null>(null)
+  const [savingUnsavedGoal, setSavingUnsavedGoal] = useState(false)
 
   const [creatingMilestone, setCreatingMilestone] = useState(false)
   const [milestoneTitle, setMilestoneTitle] = useState('')
@@ -87,12 +92,60 @@ export function GoalDetailPage() {
   }
 
   function openManageGoal() {
-    setDraft(goalToDraft(currentGoal))
+    const next = goalToDraft(currentGoal)
+    setDraft(next)
+    setGoalBaseline(next)
     setManagingGoal(true)
     setConfirmSaveGoal(false)
     setConfirmDeleteGoal(false)
+    setUnsavedGoalOpen(false)
+    setUnsavedGoalError(null)
     setConfirmError(null)
     setError(null)
+  }
+
+  function closeManageGoal() {
+    setManagingGoal(false)
+    setConfirmSaveGoal(false)
+    setConfirmDeleteGoal(false)
+    setUnsavedGoalOpen(false)
+    setUnsavedGoalError(null)
+  }
+
+  function requestCloseManageGoal() {
+    if (busy || savingUnsavedGoal) return
+    if (confirmSaveGoal || confirmDeleteGoal || unsavedGoalOpen) return
+    if (draft && goalBaseline && hasDraftChanges(draft, goalBaseline)) {
+      setUnsavedGoalError(null)
+      setUnsavedGoalOpen(true)
+      return
+    }
+    closeManageGoal()
+  }
+
+  async function saveGoalFromUnsaved() {
+    if (!draft) return
+    const check = validateGoalTitle(draft.title)
+    if (!check.valid) {
+      setUnsavedGoalError(check.error ?? 'Målet behöver en titel.')
+      return
+    }
+    setSavingUnsavedGoal(true)
+    setUnsavedGoalError(null)
+    setError(null)
+    try {
+      const ok = await runConfirm(async () => {
+        await board.saveGoal(currentGoal.id, draft)
+      })
+      if (!ok) {
+        setUnsavedGoalOpen(false)
+        setError('Kunde inte spara målet.')
+        return
+      }
+      closeManageGoal()
+    } finally {
+      setSavingUnsavedGoal(false)
+    }
   }
 
   function openCreateMilestone() {
@@ -107,11 +160,11 @@ export function GoalDetailPage() {
     setCreatingTask(true)
   }
 
-  async function createMilestone() {
+  async function createMilestone(): Promise<boolean> {
     const check = validateMilestoneTitle(milestoneTitle)
     if (!check.valid) {
       setError(check.error ?? 'Delmålet behöver en titel.')
-      return
+      return false
     }
     setPendingCreate(true)
     setError(null)
@@ -119,18 +172,20 @@ export function GoalDetailPage() {
       await board.createMilestone(currentGoal.id, milestoneTitle)
       setCreatingMilestone(false)
       setMilestoneTitle('')
+      return true
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Kunde inte spara delmålet.')
+      return false
     } finally {
       setPendingCreate(false)
     }
   }
 
-  async function createTask() {
+  async function createTask(): Promise<boolean> {
     const check = validateTaskTitle(taskDraft.title)
     if (!check.valid) {
       setError(check.error ?? 'Aktiviteten behöver en titel.')
-      return
+      return false
     }
     setPendingCreate(true)
     setError(null)
@@ -143,8 +198,10 @@ export function GoalDetailPage() {
       })
       setCreatingTask(false)
       setTaskDraft(emptyTaskDraft())
+      return true
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Kunde inte spara aktiviteten.')
+      return false
     } finally {
       setPendingCreate(false)
     }
@@ -289,15 +346,7 @@ export function GoalDetailPage() {
       </Card>
 
       {managingGoal && draft ? (
-        <Dialog
-          title="Hantera mål"
-          onClose={() => {
-            if (busy) return
-            setManagingGoal(false)
-            setConfirmSaveGoal(false)
-            setConfirmDeleteGoal(false)
-          }}
-        >
+        <Dialog title="Hantera mål" onClose={requestCloseManageGoal}>
           <form
             className="grid gap-5"
             onSubmit={(event) => {
@@ -350,6 +399,23 @@ export function GoalDetailPage() {
         />
       ) : null}
 
+      {unsavedGoalOpen && draft ? (
+        <UnsavedChangesDialog
+          busy={busy || savingUnsavedGoal}
+          error={unsavedGoalError}
+          onSave={() => void saveGoalFromUnsaved()}
+          onDiscard={() => {
+            if (busy || savingUnsavedGoal) return
+            closeManageGoal()
+          }}
+          onContinue={() => {
+            if (busy || savingUnsavedGoal) return
+            setUnsavedGoalOpen(false)
+            setUnsavedGoalError(null)
+          }}
+        />
+      ) : null}
+
       {confirmDeleteGoal ? (
         <ConfirmDialog
           title="Ta bort målet?"
@@ -380,7 +446,7 @@ export function GoalDetailPage() {
             setCreatingMilestone(false)
             setError(null)
           }}
-          onSubmit={() => void createMilestone()}
+          onSubmit={createMilestone}
         />
       ) : null}
 
@@ -424,7 +490,7 @@ export function GoalDetailPage() {
             setCreatingTask(false)
             setError(null)
           }}
-          onSubmit={() => void createTask()}
+          onSubmit={createTask}
         />
       ) : null}
 
