@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { TaskManageDialog } from '../components/TaskDialogs'
 import { TaskRow } from '../components/TaskRow'
@@ -15,12 +15,18 @@ export function WeekPage() {
   const [busy, setBusy] = useState(false)
   const [viewingTask, setViewingTask] = useState<Task | null>(null)
   const goals = board.snapshot?.goals ?? []
-  const tasks = weekTasks(board.snapshot?.tasks ?? [], goals)
+  const allTasks = board.snapshot?.tasks ?? []
+  const tasks = weekTasks(allTasks, goals)
   const open = tasks.filter((task) => !task.completed)
   const done = tasks.filter((task) => task.completed)
+  // Resolve from the full snapshot so toggling week_focus off does not freeze a stale copy.
   const liveTask = viewingTask
-    ? tasks.find((item) => item.id === viewingTask.id) ?? viewingTask
+    ? allTasks.find((item) => item.id === viewingTask.id) ?? null
     : null
+
+  useEffect(() => {
+    if (viewingTask && !liveTask) setViewingTask(null)
+  }, [viewingTask, liveTask])
 
   async function run(action: () => Promise<void>) {
     setError(null)
