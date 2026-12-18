@@ -44,9 +44,20 @@ export function projectsForGoal(projects: Project[], goalId: string): Project[] 
   return projects.filter((project) => project.goal_id === goalId)
 }
 
-export function visibleGoals(goals: Goal[], category: string, showArchived: boolean): Goal[] {
+export function visibleGoals(
+  goals: Goal[],
+  category: string,
+  showArchived: boolean,
+  status: GoalStatus | 'all' | null = null,
+): Goal[] {
   return goals.filter((goal) => {
-    if (!showArchived && goal.status === 'archived') return false
+    if (status === 'all') {
+      // visa alla statusar, inklusive arkiverade
+    } else if (status) {
+      if (goal.status !== status) return false
+    } else if (!showArchived && goal.status === 'archived') {
+      return false
+    }
     if (category !== 'alla' && goal.category !== category) return false
     return true
   })

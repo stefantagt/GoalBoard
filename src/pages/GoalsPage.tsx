@@ -8,6 +8,7 @@ import { categoryLabel, goalCategories, goalStatusLabel } from '../lib/labels'
 import { milestonesFor, tasksFor, visibleGoals } from '../lib/select'
 import { emptyGoalDraft, type Goal, type GoalCategory, type GoalDraft } from '../lib/types'
 import { formatDate } from '../lib/dates'
+import { parseGoalStatusParam } from '../lib/urls'
 
 export function GoalsPage() {
   usePageTitle('Mål')
@@ -25,10 +26,11 @@ export function GoalsPage() {
   const [pending, setPending] = useState(false)
   const [busy, setBusy] = useState(false)
   const open = params.get('ny') === '1'
+  const statusFilter = parseGoalStatusParam(params.get('status'))
   const goals = board.snapshot?.goals ?? []
   const visible = useMemo(
-    () => visibleGoals(goals, category, showArchived),
-    [goals, category, showArchived],
+    () => visibleGoals(goals, category, showArchived, statusFilter),
+    [goals, category, showArchived, statusFilter],
   )
 
   function close() {

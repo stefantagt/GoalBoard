@@ -1,3 +1,15 @@
+import type { GoalStatus } from './types'
+
+/** Valid `?status=` values on the goals page. `null` means use the page default. */
+export type GoalStatusFilter = GoalStatus | 'all'
+
+const goalStatusFilters = new Set<GoalStatusFilter>(['active', 'paused', 'completed', 'archived', 'all'])
+
+export function parseGoalStatusParam(value: string | null): GoalStatusFilter | null {
+  if (!value) return null
+  return goalStatusFilters.has(value as GoalStatusFilter) ? (value as GoalStatusFilter) : null
+}
+
 export function normalizeHttpUrl(value: string): string {
   const trimmed = value.trim()
   if (!trimmed) return ''

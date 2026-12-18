@@ -6,6 +6,9 @@ import { GoalProgress } from '../components/GoalProgress'
 import { countGoals, importantGoals, milestonesFor, nextTasks, tasksFor, weekTasks } from '../lib/select'
 import { Button, Card, EmptyState, PageHeader, StatusBadge, usePageTitle } from '../components/ui'
 
+const tileFocus =
+  'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage/40 focus-visible:ring-offset-2 focus-visible:ring-offset-paper'
+
 export function DashboardPage() {
   usePageTitle('Översikt')
   const board = useBoard()
@@ -28,9 +31,13 @@ export function DashboardPage() {
       />
 
       <div className="grid gap-3 sm:grid-cols-3">
-        <Stat label="Aktiva mål" value={active} />
-        <Stat label="Uppnådda mål" value={completed} />
-        <Stat label="Kvar i veckans fokus" value={weekTasks(tasks, goals).filter((task) => !task.completed).length} />
+        <Stat label="Aktiva mål" value={active} to="/mal?status=active" />
+        <Stat label="Uppnådda mål" value={completed} to="/mal?status=completed" />
+        <Stat
+          label="Kvar i veckans fokus"
+          value={weekTasks(tasks, goals).filter((task) => !task.completed).length}
+          to="/vecka"
+        />
       </div>
 
       {goals.length === 0 ? (
@@ -63,7 +70,11 @@ export function DashboardPage() {
               const goalMilestones = milestonesFor(milestones, goal.id)
               const goalTasks = tasksFor(tasks, goal.id)
               return (
-                <Link key={goal.id} to={`/mal/${goal.id}`} className="rounded-3xl border border-line bg-card p-5 transition hover:-translate-y-0.5 hover:border-sage/40">
+                <Link
+                  key={goal.id}
+                  to={`/mal/${goal.id}`}
+                  className={`rounded-3xl border border-line bg-card p-5 transition hover:-translate-y-0.5 hover:border-sage/40 ${tileFocus}`}
+                >
                   <div className="flex items-start justify-between gap-3">
                     <div>
                       <p className="text-xs text-muted">{categoryLabel(goal.category)}</p>
@@ -85,20 +96,29 @@ export function DashboardPage() {
   )
 }
 
-function Stat({ label, value }: { label: string; value: number }) {
+function Stat({ label, value, to }: { label: string; value: number; to: string }) {
   return (
-    <Card>
+    <Link
+      to={to}
+      className={`rounded-3xl border border-line bg-card p-5 shadow-[0_1px_0_rgba(28,25,23,0.03)] transition hover:-translate-y-0.5 hover:border-sage/40 ${tileFocus}`}
+    >
       <p className="text-sm text-muted">{label}</p>
       <p className="mt-2 font-display text-5xl leading-none">{value}</p>
-    </Card>
+    </Link>
   )
 }
 
 function SectionTitle({ title, href, linkLabel }: { title: string; href: string; linkLabel: string }) {
   return (
     <div className="mb-4 flex items-center justify-between gap-3">
-      <h2 className="font-display text-2xl font-medium">{title}</h2>
-      <Link to={href} className="text-sm font-medium text-sage">{linkLabel}</Link>
+      <h2 className="font-display text-2xl font-medium">
+        <Link to={href} className={`rounded-sm transition hover:text-sage ${tileFocus}`}>
+          {title}
+        </Link>
+      </h2>
+      <Link to={href} className={`rounded-sm text-sm font-medium text-sage ${tileFocus}`}>
+        {linkLabel}
+      </Link>
     </div>
   )
 }
@@ -119,7 +139,10 @@ function TaskList({
         const goal = goals.find((item) => item.id === task.goal_id)
         return (
           <li key={task.id}>
-            <Link to={`/mal/${task.goal_id}`} className="flex items-center justify-between gap-3 py-3">
+            <Link
+              to={`/mal/${task.goal_id}`}
+              className={`-mx-2 flex items-center justify-between gap-3 rounded-xl px-2 py-3 transition hover:bg-paper-deep ${tileFocus}`}
+            >
               <span>
                 <span className="block text-sm font-medium">{task.title}</span>
                 <span className="block text-xs text-muted">{goal?.title}</span>
