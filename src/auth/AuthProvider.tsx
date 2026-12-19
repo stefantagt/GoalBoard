@@ -1,6 +1,7 @@
 import { createContext, useContext, useMemo, type ReactNode } from 'react'
 import { authErrorMessage } from '../lib/errors'
 import { getNeonClient, neonConfigMessage, type NeonClient } from '../lib/neon'
+import { forceFetchSession } from './session'
 
 export type AuthUser = {
   id: string
@@ -59,6 +60,8 @@ function SessionAuth({ client, children }: { client: NeonClient; children: React
         if (result.error) {
           throw new Error(authErrorMessage(readMessage(result.error)))
         }
+        // Ensure JWT is fetched and cached before navigation/data calls.
+        await forceFetchSession(client)
       },
       async signOut() {
         await client.auth.signOut()

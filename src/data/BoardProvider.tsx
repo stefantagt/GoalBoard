@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import {
   deleteGoal,
   deleteMilestone,
@@ -21,11 +21,16 @@ import {
 import type { NeonClient } from '../lib/neon'
 import type { Goal, GoalDraft, ProjectDraft, Task } from '../lib/types'
 
+type RefreshOptions = {
+  /** Soft refresh: keep an allowed board if session briefly looks unauthenticated. */
+  soft?: boolean
+}
+
 type BoardContextValue = {
   loading: boolean
   error: string | null
   snapshot: BoardSnapshot | null
-  refresh: () => Promise<void>
+  refresh: (options?: RefreshOptions) => Promise<void>
   createGoal: (draft: GoalDraft) => Promise<void>
   saveGoal: (id: string, draft: GoalDraft) => Promise<void>
   changeGoalStatus: (id: string, status: Goal['status']) => Promise<void>
@@ -49,18 +54,29 @@ export function BoardProvider({ client, children }: { client: NeonClient; childr
   const [snapshot, setSnapshot] = useState<BoardSnapshot | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
+  const snapshotRef = useRef(snapshot)
+  snapshotRef.current = snapshot
 
-  const refresh = useCallback(async () => {
-    try {
-      const next = await loadBoard(client)
-      setSnapshot(next)
-      setError(null)
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Kunde inte hämta data.')
-    } finally {
-      setLoading(false)
-    }
-  }, [client])
+  const refresh = useCallback(
+    async (options?: RefreshOptions) => {
+      try {
+        const next = await loadBoard(client)
+        const prev = snapshotRef.current
+        if (options?.soft && prev?.access.kind === 'allowed' && next.access.kind === 'unauthenticated') {
+          // Background visibility refresh: don't flash "access denied" on a transient session glitch.
+          setError('Sessionen kunde inte verifieras. Försök igen eller logga in på nytt.')
+          return
+        }
+        setSnapshot(next)
+        setError(null)
+      } catch (err) {
+        setError(err instanceof Error ? err.message : 'Kunde inte hämta data.')
+      } finally {
+        setLoading(false)
+      }
+    },
+    [client],
+  )
 
   useEffect(() => {
     void refresh()
@@ -68,7 +84,7 @@ export function BoardProvider({ client, children }: { client: NeonClient; childr
 
   useEffect(() => {
     const onVisible = () => {
-      if (document.visibilityState === 'visible') void refresh()
+      if (document.visibilityState === 'visible') void refresh({ soft: true })
     }
     document.addEventListener('visibilitychange', onVisible)
     return () => document.removeEventListener('visibilitychange', onVisible)

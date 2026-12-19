@@ -1,3 +1,4 @@
+import { forceFetchSession } from '../auth/session'
 import { toUserMessage, type ApiError } from '../lib/errors'
 import type { NeonClient } from '../lib/neon'
 import { createPayload, listField, parseCount, parseProjectTable, planImport, updatePayload } from '../lib/projectImport'
@@ -6,7 +7,8 @@ import { normalizeHttpUrl } from '../lib/urls'
 
 export type AccessState =
   | { kind: 'allowed'; userId: string | null }
-  | { kind: 'denied'; userId: string | null }
+  | { kind: 'denied'; userId: string }
+  | { kind: 'unauthenticated' }
   | { kind: 'unmigrated'; message: string }
 
 export type BoardSnapshot = {
@@ -22,42 +24,70 @@ type QueryResult = {
   error: ApiError | null
 }
 
+type AccessRow = { allowed?: boolean; user_id?: string }
+
+export function classifyAccess(accessRow: AccessRow | null): AccessState {
+  const allowed = accessRow?.allowed === true
+  const userId = typeof accessRow?.user_id === 'string' ? accessRow.user_id : null
+  if (allowed) return { kind: 'allowed', userId }
+  if (userId === null) return { kind: 'unauthenticated' }
+  return { kind: 'denied', userId }
+}
+
 export async function loadBoard(client: NeonClient): Promise<BoardSnapshot> {
-  const [accessResult, goalsResult, milestonesResult, tasksResult, projectsResult] = await Promise.all([
-    client.rpc('current_access') as PromiseLike<QueryResult>,
+  const empty = emptyBoard()
+
+  let accessResult = await (client.rpc('current_access') as PromiseLike<QueryResult>)
+  if (isMissingSchema(accessResult.error)) {
+    return { ...empty, access: { kind: 'unmigrated', message: toUserMessage(accessResult.error) } }
+  }
+  assertOk(accessResult)
+
+  let access = classifyAccess(firstRow(accessResult.data))
+  if (access.kind === 'unauthenticated') {
+    await forceFetchSession(client)
+    accessResult = await (client.rpc('current_access') as PromiseLike<QueryResult>)
+    if (isMissingSchema(accessResult.error)) {
+      return { ...empty, access: { kind: 'unmigrated', message: toUserMessage(accessResult.error) } }
+    }
+    assertOk(accessResult)
+    access = classifyAccess(firstRow(accessResult.data))
+  }
+
+  if (access.kind !== 'allowed') {
+    return { ...empty, access }
+  }
+
+  const [goalsResult, milestonesResult, tasksResult, projectsResult] = await Promise.all([
     client.from('goals').select('*').order('updated_at', { ascending: false }) as PromiseLike<QueryResult>,
     client.from('milestones').select('*').order('sort_order', { ascending: true }) as PromiseLike<QueryResult>,
     client.from('tasks').select('*').order('sort_order', { ascending: true }) as PromiseLike<QueryResult>,
     client.from('projects').select('*').order('updated_at', { ascending: false }) as PromiseLike<QueryResult>,
   ])
 
-  if (isMissingSchema(accessResult.error) || [goalsResult, milestonesResult, tasksResult, projectsResult].some((result) => isMissingSchema(result.error))) {
+  if ([goalsResult, milestonesResult, tasksResult, projectsResult].some((result) => isMissingSchema(result.error))) {
     return {
-      access: { kind: 'unmigrated', message: toUserMessage(accessResult.error ?? goalsResult.error) },
-      goals: [],
-      milestones: [],
-      tasks: [],
-      projects: [],
+      ...empty,
+      access: { kind: 'unmigrated', message: toUserMessage(goalsResult.error ?? milestonesResult.error ?? tasksResult.error ?? projectsResult.error) },
     }
   }
 
-  assertOk(accessResult)
   assertOk(goalsResult)
   assertOk(milestonesResult)
   assertOk(tasksResult)
   assertOk(projectsResult)
 
-  const accessRow = firstRow(accessResult.data)
-  const allowed = accessRow?.allowed === true
-  const userId = typeof accessRow?.user_id === 'string' ? accessRow.user_id : null
-
   return {
-    access: { kind: allowed ? 'allowed' : 'denied', userId },
+    access,
     goals: asArray(goalsResult.data).flatMap(parseGoal),
     milestones: asArray(milestonesResult.data).flatMap(parseMilestone),
     tasks: asArray(tasksResult.data).flatMap(parseTask),
     projects: asArray(projectsResult.data).flatMap(parseProject),
   }
+}
+
+function emptyBoard(): Omit<BoardSnapshot, 'access'> {
+  return { goals: [], milestones: [], tasks: [], projects: [] }
 }
 
 export async function insertGoal(client: NeonClient, draft: GoalDraft): Promise<void> {
@@ -209,7 +239,11 @@ async function write(query: PromiseLike<QueryResult>, requireRow = false) {
   const result = await query
   assertOk(result)
   if (requireRow && asArray(result.data).length === 0) {
-    throw new Error('Inget sparades. Kontrollera att kontot finns i allowed_users.')
+    throw new Error(
+      import.meta.env.DEV
+        ? 'Inget sparades. Kontrollera att kontot finns i allowed_users.'
+        : 'Inget sparades. Kontrollera att kontot har behörighet.',
+    )
   }
 }
 
@@ -227,9 +261,9 @@ function asArray(data: unknown): unknown[] {
   return Array.isArray(data) ? data : []
 }
 
-function firstRow(data: unknown): { allowed?: boolean; user_id?: string } | null {
+function firstRow(data: unknown): AccessRow | null {
   const row = asArray(data)[0]
-  return row && typeof row === 'object' ? (row as { allowed?: boolean; user_id?: string }) : null
+  return row && typeof row === 'object' ? (row as AccessRow) : null
 }
 
 function parseGoal(value: unknown): Goal[] {

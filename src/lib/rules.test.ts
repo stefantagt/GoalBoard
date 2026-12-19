@@ -39,13 +39,31 @@ describe('dueLabel', () => {
 })
 
 describe('database errors', () => {
-  it('tells the user to refresh the schema cache when a new column is missing from it', () => {
+  it('tells the developer to refresh the schema cache when a new column is missing from it', () => {
     expect(
-      toUserMessage({
+      toUserMessage(
+        {
+          code: 'PGRST204',
+          message: "Could not find the 'primary_language' column of 'projects' in the schema cache",
+        },
+        { dev: true },
+      ),
+    ).toMatch(/Refresh schema cache/)
+  })
+
+  it('keeps production messages free of Neon and table internals', () => {
+    const permission = toUserMessage({ code: '42501', message: 'permission denied for table allowed_users' }, { dev: false })
+    expect(permission).toBe('Åtkomst nekades.')
+    expect(permission).not.toMatch(/allowed_users|Neon|Data API/i)
+
+    const missingColumn = toUserMessage(
+      {
         code: 'PGRST204',
         message: "Could not find the 'primary_language' column of 'projects' in the schema cache",
-      }),
-    ).toMatch(/Refresh schema cache/)
+      },
+      { dev: false },
+    )
+    expect(missingColumn).not.toMatch(/Neon|Data API|schema cache/i)
   })
 })
 

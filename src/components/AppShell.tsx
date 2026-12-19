@@ -2,6 +2,7 @@ import { CalendarDays, Flag, FolderKanban, LayoutDashboard, LogOut } from 'lucid
 import { NavLink, Outlet } from 'react-router-dom'
 import { useAuth } from '../auth/AuthProvider'
 import { useBoard } from '../data/BoardProvider'
+import { deniedAccessCopy, unauthenticatedAccessCopy } from '../lib/accessMessages'
 import { Button, FullScreenMessage } from './ui'
 
 const links = [
@@ -17,7 +18,7 @@ export function AppShell() {
   const access = board.snapshot?.access
 
   if (board.loading && !board.snapshot) {
-    return <FullScreenMessage title="Hämtar din tavla" body="Ett ögonblick medan målen läses från Neon." />
+    return <FullScreenMessage title="Hämtar din tavla" body="Ett ögonblick medan målen laddas." />
   }
 
   if (!board.snapshot && board.error) {
@@ -36,18 +37,38 @@ export function AppShell() {
     )
   }
 
-  if (access?.kind === 'denied') {
-    const userId = access.userId ?? auth.user?.id ?? ''
+  if (access?.kind === 'unauthenticated') {
+    const copy = unauthenticatedAccessCopy()
     return (
       <FullScreenMessage
-        title="Kontot är inte godkänt"
-        body="Du är inloggad, men det här användar-ID:t finns inte i allowed_users. Lägg in det i Neon SQL Editor och ladda om."
+        title={copy.title}
+        body={copy.body}
+        action={
+          <div className="flex flex-wrap items-center justify-center gap-3">
+            <Button onClick={() => void board.refresh()}>Försök igen</Button>
+            <Button variant="secondary" onClick={() => void auth.signOut()}>
+              Logga in igen
+            </Button>
+          </div>
+        }
+      />
+    )
+  }
+
+  if (access?.kind === 'denied') {
+    const copy = deniedAccessCopy(access.userId)
+    return (
+      <FullScreenMessage
+        title={copy.title}
+        body={copy.body}
         action={
           <div className="space-y-4">
-            <code className="block overflow-x-auto rounded-2xl bg-card px-4 py-3 text-left text-xs leading-5 text-ink">
-              {`INSERT INTO public.allowed_users (user_id, label)\nVALUES ('${userId}', 'owner')\nON CONFLICT (user_id) DO NOTHING;`}
-            </code>
-            <Button variant="secondary" onClick={() => void auth.signOut()}>Logga ut</Button>
+            {copy.sql ? (
+              <code className="block overflow-x-auto rounded-2xl bg-card px-4 py-3 text-left text-xs leading-5 text-ink">{copy.sql}</code>
+            ) : null}
+            <Button variant="secondary" onClick={() => void auth.signOut()}>
+              Logga ut
+            </Button>
           </div>
         }
       />
