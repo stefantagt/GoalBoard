@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import {
   deleteGoal,
   deleteMilestone,
@@ -21,11 +21,18 @@ import {
 import type { NeonClient } from '../lib/neon'
 import type { Goal, GoalDraft, ProjectDraft, Task } from '../lib/types'
 
+type RefreshOptions = {
+  /** Soft refresh: keep an allowed board if session briefly looks unauthenticated. */
+  soft?: boolean
+}
+
 type BoardContextValue = {
   loading: boolean
   error: string | null
+  /** Soft refresh saw unauthenticated while the board was still allowed — show recovery actions. */
+  sessionIssue: boolean
   snapshot: BoardSnapshot | null
-  refresh: () => Promise<void>
+  refresh: (options?: RefreshOptions) => Promise<void>
   createGoal: (draft: GoalDraft) => Promise<void>
   saveGoal: (id: string, draft: GoalDraft) => Promise<void>
   changeGoalStatus: (id: string, status: Goal['status']) => Promise<void>
@@ -48,19 +55,32 @@ const BoardContext = createContext<BoardContextValue | null>(null)
 export function BoardProvider({ client, children }: { client: NeonClient; children: ReactNode }) {
   const [snapshot, setSnapshot] = useState<BoardSnapshot | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [sessionIssue, setSessionIssue] = useState(false)
   const [loading, setLoading] = useState(true)
+  const snapshotRef = useRef(snapshot)
+  snapshotRef.current = snapshot
 
-  const refresh = useCallback(async () => {
-    try {
-      const next = await loadBoard(client)
-      setSnapshot(next)
-      setError(null)
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Kunde inte hämta data.')
-    } finally {
-      setLoading(false)
-    }
-  }, [client])
+  const refresh = useCallback(
+    async (options?: RefreshOptions) => {
+      try {
+        const next = await loadBoard(client)
+        const prev = snapshotRef.current
+        if (options?.soft && prev?.access.kind === 'allowed' && next.access.kind === 'unauthenticated') {
+          // Keep the allowed board visible, but surface recovery actions in the UI.
+          setSessionIssue(true)
+          return
+        }
+        setSnapshot(next)
+        setSessionIssue(false)
+        setError(null)
+      } catch (err) {
+        setError(err instanceof Error ? err.message : 'Kunde inte hämta data.')
+      } finally {
+        setLoading(false)
+      }
+    },
+    [client],
+  )
 
   useEffect(() => {
     void refresh()
@@ -68,7 +88,7 @@ export function BoardProvider({ client, children }: { client: NeonClient; childr
 
   useEffect(() => {
     const onVisible = () => {
-      if (document.visibilityState === 'visible') void refresh()
+      if (document.visibilityState === 'visible') void refresh({ soft: true })
     }
     document.addEventListener('visibilitychange', onVisible)
     return () => document.removeEventListener('visibilitychange', onVisible)
@@ -82,6 +102,7 @@ export function BoardProvider({ client, children }: { client: NeonClient; childr
     return {
       loading,
       error,
+      sessionIssue,
       snapshot,
       refresh,
       createGoal: (draft) => run(() => insertGoal(client, draft)),
@@ -108,7 +129,7 @@ export function BoardProvider({ client, children }: { client: NeonClient; childr
       importProjects: (text) =>
         run(() => importProjectTable(client, text, (snapshot?.projects ?? []).map((project) => ({ id: project.id, name: project.name })))),
     }
-  }, [client, error, loading, refresh, snapshot])
+  }, [client, error, loading, refresh, sessionIssue, snapshot])
 
   return <BoardContext.Provider value={value}>{children}</BoardContext.Provider>
 }

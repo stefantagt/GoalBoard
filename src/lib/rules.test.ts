@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { readNeonConfig, looksLikeSecret } from './config'
-import { toUserMessage } from './errors'
+import { productionErrorMessages, toUserMessage } from './errors'
 import { dueLabel } from './dates'
 import { progressSlices } from './progress'
 import { importantGoals, nextTasks, visibleGoals, weekTasks } from './select'
@@ -39,13 +39,21 @@ describe('dueLabel', () => {
 })
 
 describe('database errors', () => {
-  it('tells the user to refresh the schema cache when a new column is missing from it', () => {
+  it('tells the developer to refresh the schema cache when a new column is missing from it', () => {
+    expect(import.meta.env.DEV).toBe(true)
     expect(
       toUserMessage({
         code: 'PGRST204',
         message: "Could not find the 'primary_language' column of 'projects' in the schema cache",
       }),
     ).toMatch(/Refresh schema cache/)
+  })
+
+  it('keeps production message constants free of Neon and table internals', () => {
+    expect(productionErrorMessages.permissionDenied).toBe('Åtkomst nekades.')
+    expect(productionErrorMessages.permissionDenied).not.toMatch(/allowed_users|Neon|Data API/i)
+    expect(productionErrorMessages.missingColumn).not.toMatch(/Neon|Data API|schema cache/i)
+    expect(JSON.stringify(productionErrorMessages)).not.toMatch(/allowed_users|INSERT INTO/i)
   })
 })
 
