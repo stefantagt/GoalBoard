@@ -1,4 +1,5 @@
 import { CalendarDays, Flag, FolderKanban, LayoutDashboard, LogOut } from 'lucide-react'
+import { useState } from 'react'
 import { NavLink, Outlet } from 'react-router-dom'
 import { useAuth } from '../auth/AuthProvider'
 import { useBoard } from '../data/BoardProvider'
@@ -16,6 +17,7 @@ export function AppShell() {
   const auth = useAuth()
   const board = useBoard()
   const access = board.snapshot?.access
+  const sessionActions = useSessionActions()
 
   if (board.loading && !board.snapshot) {
     return <FullScreenMessage title="Hämtar din tavla" body="Ett ögonblick medan målen laddas." />
@@ -23,7 +25,19 @@ export function AppShell() {
 
   if (!board.snapshot && board.error) {
     return (
-      <FullScreenMessage title="Kunde inte läsa data" body={board.error} action={<Button onClick={() => void board.refresh()}>Försök igen</Button>} />
+      <FullScreenMessage
+        title="Kunde inte läsa data"
+        body={board.error}
+        action={
+          <SessionActionButtons
+            busy={sessionActions.busy}
+            actionError={sessionActions.actionError}
+            onRetry={() => void sessionActions.retry()}
+            onSignInAgain={() => void sessionActions.signInAgain()}
+            retryLabel="Försök igen"
+          />
+        }
+      />
     )
   }
 
@@ -32,7 +46,15 @@ export function AppShell() {
       <FullScreenMessage
         title="Databasen är inte klar"
         body={access.message}
-        action={<Button variant="secondary" onClick={() => void auth.signOut()}>Logga ut</Button>}
+        action={
+          <Button
+            variant="secondary"
+            disabled={sessionActions.busy !== null}
+            onClick={() => void sessionActions.signInAgain()}
+          >
+            {sessionActions.busy === 'signOut' ? 'Loggar ut…' : 'Logga ut'}
+          </Button>
+        }
       />
     )
   }
@@ -44,12 +66,12 @@ export function AppShell() {
         title={copy.title}
         body={copy.body}
         action={
-          <div className="flex flex-wrap items-center justify-center gap-3">
-            <Button onClick={() => void board.refresh()}>Försök igen</Button>
-            <Button variant="secondary" onClick={() => void auth.signOut()}>
-              Logga in igen
-            </Button>
-          </div>
+          <SessionActionButtons
+            busy={sessionActions.busy}
+            actionError={sessionActions.actionError}
+            onRetry={() => void sessionActions.retry()}
+            onSignInAgain={() => void sessionActions.signInAgain()}
+          />
         }
       />
     )
@@ -66,9 +88,14 @@ export function AppShell() {
             {copy.sql ? (
               <code className="block overflow-x-auto rounded-2xl bg-card px-4 py-3 text-left text-xs leading-5 text-ink">{copy.sql}</code>
             ) : null}
-            <Button variant="secondary" onClick={() => void auth.signOut()}>
-              Logga ut
+            <Button
+              variant="secondary"
+              disabled={sessionActions.busy !== null}
+              onClick={() => void sessionActions.signInAgain()}
+            >
+              {sessionActions.busy === 'signOut' ? 'Loggar ut…' : 'Logga ut'}
             </Button>
+            {sessionActions.actionError ? <p className="text-sm text-rose">{sessionActions.actionError}</p> : null}
           </div>
         }
       />
@@ -99,7 +126,22 @@ export function AppShell() {
 
       <main className="px-4 pt-5 pb-[calc(6.5rem+env(safe-area-inset-bottom))] md:py-8 md:pr-8 md:pl-72">
         <div className="mx-auto max-w-5xl rise">
-          {board.error ? <p className="mb-4 rounded-2xl bg-amber-soft px-4 py-3 text-sm text-amber">{board.error}</p> : null}
+          {board.sessionIssue ? (
+            <div className="mb-4 rounded-2xl bg-amber-soft px-4 py-3 text-sm text-amber" role="status">
+              <p className="font-medium">Sessionen kunde inte verifieras</p>
+              <p className="mt-1 text-amber/90">Försök igen, eller logga in på nytt om problemet kvarstår.</p>
+              <div className="mt-3">
+                <SessionActionButtons
+                  busy={sessionActions.busy}
+                  actionError={sessionActions.actionError}
+                  onRetry={() => void sessionActions.retry()}
+                  onSignInAgain={() => void sessionActions.signInAgain()}
+                />
+              </div>
+            </div>
+          ) : board.error ? (
+            <p className="mb-4 rounded-2xl bg-amber-soft px-4 py-3 text-sm text-amber">{board.error}</p>
+          ) : null}
           <Outlet />
         </div>
         <div className="mx-auto mt-8 max-w-5xl text-center text-xs text-muted/60 md:hidden">
@@ -125,6 +167,69 @@ export function AppShell() {
           ))}
         </ul>
       </nav>
+    </div>
+  )
+}
+
+function useSessionActions() {
+  const auth = useAuth()
+  const board = useBoard()
+  const [busy, setBusy] = useState<'retry' | 'signOut' | null>(null)
+  const [actionError, setActionError] = useState<string | null>(null)
+
+  async function retry() {
+    setBusy('retry')
+    setActionError(null)
+    try {
+      // Hard refresh: if still unauthenticated, BoardProvider replaces the snapshot
+      // and AppShell switches to the full unauthenticated view.
+      await board.refresh()
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Kunde inte ladda om.')
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  async function signInAgain() {
+    setBusy('signOut')
+    setActionError(null)
+    try {
+      await auth.signOut()
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Kunde inte logga ut. Prova att ladda om sidan.')
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  return { busy, actionError, retry, signInAgain }
+}
+
+function SessionActionButtons({
+  busy,
+  actionError,
+  onRetry,
+  onSignInAgain,
+  retryLabel = 'Försök igen',
+}: {
+  busy: 'retry' | 'signOut' | null
+  actionError: string | null
+  onRetry: () => void
+  onSignInAgain: () => void
+  retryLabel?: string
+}) {
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center justify-center gap-3">
+        <Button disabled={busy !== null} onClick={onRetry}>
+          {busy === 'retry' ? 'Försöker…' : retryLabel}
+        </Button>
+        <Button variant="secondary" disabled={busy !== null} onClick={onSignInAgain}>
+          {busy === 'signOut' ? 'Loggar ut…' : 'Logga in igen'}
+        </Button>
+      </div>
+      {actionError ? <p className="text-center text-sm text-rose">{actionError}</p> : null}
     </div>
   )
 }

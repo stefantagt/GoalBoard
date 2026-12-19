@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { readNeonConfig, looksLikeSecret } from './config'
-import { toUserMessage } from './errors'
+import { productionErrorMessages, toUserMessage } from './errors'
 import { dueLabel } from './dates'
 import { progressSlices } from './progress'
 import { importantGoals, nextTasks, visibleGoals, weekTasks } from './select'
@@ -40,30 +40,20 @@ describe('dueLabel', () => {
 
 describe('database errors', () => {
   it('tells the developer to refresh the schema cache when a new column is missing from it', () => {
+    expect(import.meta.env.DEV).toBe(true)
     expect(
-      toUserMessage(
-        {
-          code: 'PGRST204',
-          message: "Could not find the 'primary_language' column of 'projects' in the schema cache",
-        },
-        { dev: true },
-      ),
+      toUserMessage({
+        code: 'PGRST204',
+        message: "Could not find the 'primary_language' column of 'projects' in the schema cache",
+      }),
     ).toMatch(/Refresh schema cache/)
   })
 
-  it('keeps production messages free of Neon and table internals', () => {
-    const permission = toUserMessage({ code: '42501', message: 'permission denied for table allowed_users' }, { dev: false })
-    expect(permission).toBe('Åtkomst nekades.')
-    expect(permission).not.toMatch(/allowed_users|Neon|Data API/i)
-
-    const missingColumn = toUserMessage(
-      {
-        code: 'PGRST204',
-        message: "Could not find the 'primary_language' column of 'projects' in the schema cache",
-      },
-      { dev: false },
-    )
-    expect(missingColumn).not.toMatch(/Neon|Data API|schema cache/i)
+  it('keeps production message constants free of Neon and table internals', () => {
+    expect(productionErrorMessages.permissionDenied).toBe('Åtkomst nekades.')
+    expect(productionErrorMessages.permissionDenied).not.toMatch(/allowed_users|Neon|Data API/i)
+    expect(productionErrorMessages.missingColumn).not.toMatch(/Neon|Data API|schema cache/i)
+    expect(JSON.stringify(productionErrorMessages)).not.toMatch(/allowed_users|INSERT INTO/i)
   })
 })
 

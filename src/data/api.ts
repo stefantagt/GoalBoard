@@ -239,11 +239,10 @@ async function write(query: PromiseLike<QueryResult>, requireRow = false) {
   const result = await query
   assertOk(result)
   if (requireRow && asArray(result.data).length === 0) {
-    throw new Error(
-      import.meta.env.DEV
-        ? 'Inget sparades. Kontrollera att kontot finns i allowed_users.'
-        : 'Inget sparades. Kontrollera att kontot har behörighet.',
-    )
+    if (import.meta.env.DEV) {
+      throw new Error('Inget sparades. Kontrollera att kontot finns i allowed_users.')
+    }
+    throw new Error('Inget sparades. Kontrollera att kontot har behörighet.')
   }
 }
 

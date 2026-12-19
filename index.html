@@ -8,15 +8,12 @@
     <meta name="description" content="GoalBoard." />
     <meta name="referrer" content="no-referrer" />
     <!--
-      CSP: connect-src uses https: so Neon Auth/Data API hosts on nested
-      *.aws.neon.tech (and similar) keep working. style-src allows Google Fonts
-      CSS plus inline style attributes used for safe-area padding. script-src
-      stays 'self' for the Vite production build; Vite HMR (ws/wss) is allowed
-      for local development.
+      CSP connect-src is filled by the Vite plugin in vite.config.ts:
+      production → 'self' + Neon hosts; dev also allows ws:/wss: for HMR.
     -->
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'self'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; object-src 'none'; img-src 'self' data:; font-src 'self' https://fonts.gstatic.com data:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; script-src 'self'; connect-src 'self' https: ws: wss:;"
+      content="default-src 'self'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; object-src 'none'; img-src 'self' data:; font-src 'self' https://fonts.gstatic.com data:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; script-src 'self'; connect-src __CSP_CONNECT_SRC__;"
     />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />

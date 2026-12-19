@@ -29,6 +29,8 @@ type RefreshOptions = {
 type BoardContextValue = {
   loading: boolean
   error: string | null
+  /** Soft refresh saw unauthenticated while the board was still allowed — show recovery actions. */
+  sessionIssue: boolean
   snapshot: BoardSnapshot | null
   refresh: (options?: RefreshOptions) => Promise<void>
   createGoal: (draft: GoalDraft) => Promise<void>
@@ -53,6 +55,7 @@ const BoardContext = createContext<BoardContextValue | null>(null)
 export function BoardProvider({ client, children }: { client: NeonClient; children: ReactNode }) {
   const [snapshot, setSnapshot] = useState<BoardSnapshot | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [sessionIssue, setSessionIssue] = useState(false)
   const [loading, setLoading] = useState(true)
   const snapshotRef = useRef(snapshot)
   snapshotRef.current = snapshot
@@ -63,11 +66,12 @@ export function BoardProvider({ client, children }: { client: NeonClient; childr
         const next = await loadBoard(client)
         const prev = snapshotRef.current
         if (options?.soft && prev?.access.kind === 'allowed' && next.access.kind === 'unauthenticated') {
-          // Background visibility refresh: don't flash "access denied" on a transient session glitch.
-          setError('Sessionen kunde inte verifieras. Försök igen eller logga in på nytt.')
+          // Keep the allowed board visible, but surface recovery actions in the UI.
+          setSessionIssue(true)
           return
         }
         setSnapshot(next)
+        setSessionIssue(false)
         setError(null)
       } catch (err) {
         setError(err instanceof Error ? err.message : 'Kunde inte hämta data.')
@@ -98,6 +102,7 @@ export function BoardProvider({ client, children }: { client: NeonClient; childr
     return {
       loading,
       error,
+      sessionIssue,
       snapshot,
       refresh,
       createGoal: (draft) => run(() => insertGoal(client, draft)),
@@ -124,7 +129,7 @@ export function BoardProvider({ client, children }: { client: NeonClient; childr
       importProjects: (text) =>
         run(() => importProjectTable(client, text, (snapshot?.projects ?? []).map((project) => ({ id: project.id, name: project.name })))),
     }
-  }, [client, error, loading, refresh, snapshot])
+  }, [client, error, loading, refresh, sessionIssue, snapshot])
 
   return <BoardContext.Provider value={value}>{children}</BoardContext.Provider>
 }

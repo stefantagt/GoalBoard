@@ -61,7 +61,12 @@ function SessionAuth({ client, children }: { client: NeonClient; children: React
           throw new Error(authErrorMessage(readMessage(result.error)))
         }
         // Ensure JWT is fetched and cached before navigation/data calls.
-        await forceFetchSession(client)
+        // A transient network failure must not fail sign-in; loadBoard retries.
+        try {
+          await forceFetchSession(client)
+        } catch {
+          // Sign-in already succeeded.
+        }
       },
       async signOut() {
         await client.auth.signOut()
