@@ -2,13 +2,15 @@ import { useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { GoalFields } from '../components/forms'
 import { GoalProgress } from '../components/GoalProgress'
-import { Button, Dialog, EmptyState, ErrorNote, PageHeader, StatusBadge, usePageTitle } from '../components/ui'
+import { Button, Dialog, EmptyState, ErrorNote, PageHeader, StatusBadge, UnsavedChangesDialog, usePageTitle } from '../components/ui'
 import { useBoard } from '../data/BoardProvider'
 import { categoryLabel, goalCategories, goalStatusLabel } from '../lib/labels'
+import { hasDraftChanges } from '../lib/draftChanges'
 import { milestonesFor, tasksFor, visibleGoals } from '../lib/select'
 import { emptyGoalDraft, type GoalCategory, type GoalDraft } from '../lib/types'
 import { formatDate } from '../lib/dates'
 import { parseGoalStatusParam } from '../lib/urls'
+import { validateGoalTitle } from '../lib/titleValidation'
 
 export function GoalsPage() {
   usePageTitle('Mål')
@@ -17,8 +19,11 @@ export function GoalsPage() {
   const [category, setCategory] = useState<GoalCategory | 'alla'>('alla')
   const [showArchived, setShowArchived] = useState(false)
   const [draft, setDraft] = useState<GoalDraft>(emptyGoalDraft)
+  const [baseline] = useState<GoalDraft>(() => emptyGoalDraft())
   const [error, setError] = useState<string | null>(null)
   const [pending, setPending] = useState(false)
+  const [unsavedOpen, setUnsavedOpen] = useState(false)
+  const [unsavedError, setUnsavedError] = useState<string | null>(null)
   const open = params.get('ny') === '1'
   const statusFilter = parseGoalStatusParam(params.get('status'))
   const goals = board.snapshot?.goals ?? []
@@ -26,25 +31,51 @@ export function GoalsPage() {
     () => visibleGoals(goals, category, showArchived, statusFilter),
     [goals, category, showArchived, statusFilter],
   )
+  const dirty = hasDraftChanges(draft, baseline)
 
   function close() {
     params.delete('ny')
     setParams(params, { replace: true })
     setDraft(emptyGoalDraft())
     setError(null)
+    setUnsavedOpen(false)
+    setUnsavedError(null)
   }
 
-  async function onCreate() {
+  function requestClose() {
+    if (pending) return
+    if (dirty) {
+      setUnsavedError(null)
+      setUnsavedOpen(true)
+      return
+    }
+    close()
+  }
+
+  async function onCreate(): Promise<boolean> {
+    const check = validateGoalTitle(draft.title)
+    if (!check.valid) {
+      setError(check.error ?? 'Målet behöver en titel.')
+      return false
+    }
     setPending(true)
     setError(null)
     try {
       await board.createGoal(draft)
       close()
+      return true
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Kunde inte spara målet.')
+      return false
     } finally {
       setPending(false)
     }
+  }
+
+  async function saveFromUnsaved() {
+    setUnsavedError(null)
+    const ok = await onCreate()
+    if (!ok) setUnsavedOpen(false)
   }
 
   return (
@@ -114,7 +145,7 @@ export function GoalsPage() {
       )}
 
       {open ? (
-        <Dialog title="Nytt mål" onClose={close}>
+        <Dialog title="Nytt mål" onClose={requestClose}>
           <form
             className="grid gap-5"
             onSubmit={(event) => {
@@ -127,6 +158,23 @@ export function GoalsPage() {
             <Button type="submit" disabled={pending}>{pending ? 'Sparar…' : 'Spara mål'}</Button>
           </form>
         </Dialog>
+      ) : null}
+
+      {open && unsavedOpen ? (
+        <UnsavedChangesDialog
+          busy={pending}
+          error={unsavedError ?? error}
+          onSave={() => void saveFromUnsaved()}
+          onDiscard={() => {
+            if (pending) return
+            close()
+          }}
+          onContinue={() => {
+            if (pending) return
+            setUnsavedOpen(false)
+            setUnsavedError(null)
+          }}
+        />
       ) : null}
     </div>
   )

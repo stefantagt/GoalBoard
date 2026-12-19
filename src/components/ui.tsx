@@ -221,6 +221,43 @@ export function ConfirmDialog({
   )
 }
 
+/** Nested prompt when closing a dirty create/edit form. Uses Dialog stack so Escape only dismisses this layer. */
+export function UnsavedChangesDialog({
+  busy = false,
+  error,
+  onSave,
+  onDiscard,
+  onContinue,
+}: {
+  busy?: boolean
+  error?: string | null
+  onSave: () => void
+  onDiscard: () => void
+  onContinue: () => void
+}) {
+  return (
+    <Dialog title="Osparade ändringar" onClose={busy ? () => undefined : onContinue}>
+      <div className="grid gap-4">
+        <p className="text-sm leading-6 text-muted">
+          Du har ändringar som inte är sparade. Vill du spara dem innan du stänger?
+        </p>
+        {error ? <ErrorNote>{error}</ErrorNote> : null}
+        <div className="flex flex-wrap gap-2">
+          <Button variant="primary" disabled={busy} onClick={onSave}>
+            {busy ? 'Sparar…' : 'Spara ändringar'}
+          </Button>
+          <Button variant="danger" disabled={busy} onClick={onDiscard}>
+            Stäng utan att spara
+          </Button>
+          <Button variant="secondary" disabled={busy} onClick={onContinue}>
+            Fortsätt redigera
+          </Button>
+        </div>
+      </div>
+    </Dialog>
+  )
+}
+
 export function FullScreenMessage({ title, body, action }: { title: string; body: string; action?: ReactNode }) {
   return (
     <div className="flex min-h-dvh items-center justify-center bg-paper px-5">
