@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { hasStringDraftChanges } from '../lib/draftChanges'
 import { validateMilestoneTitle } from '../lib/titleValidation'
 import type { Milestone } from '../lib/types'
@@ -71,9 +71,8 @@ export function CreateMilestoneDialog({
     setSaving(true)
     setUnsavedError(null)
     try {
-      const ok = await onSubmit()
-      if (ok) setUnsavedOpen(false)
-      else setUnsavedOpen(false)
+      await onSubmit()
+      setUnsavedOpen(false)
     } catch (err) {
       setUnsavedError(err instanceof Error ? err.message : 'Kunde inte spara delmålet.')
     } finally {
@@ -162,9 +161,18 @@ export function MilestoneManageDialog({
   const [unsavedIntent, setUnsavedIntent] = useState<'close' | 'cancel-edit' | null>(null)
   const [unsavedError, setUnsavedError] = useState<string | null>(null)
   const [savingUnsaved, setSavingUnsaved] = useState(false)
-  const error = localError ?? formError
+  const [awaitingSaveError, setAwaitingSaveError] = useState(false)
+  const error = localError ?? formError ?? confirmError
   const dirty = mode === 'edit' && hasStringDraftChanges(title, baseline)
   const blocked = busy || savingUnsaved
+
+  useEffect(() => {
+    if (!awaitingSaveError) return
+    setAwaitingSaveError(false)
+    if (!formError && !confirmError) {
+      setLocalError('Kunde inte spara delmålet.')
+    }
+  }, [awaitingSaveError, formError, confirmError])
 
   function leaveEdit() {
     setMode('view')
@@ -218,7 +226,7 @@ export function MilestoneManageDialog({
       const ok = await onSave(title)
       if (!ok) {
         setUnsavedIntent(null)
-        setLocalError('Kunde inte spara delmålet.')
+        setAwaitingSaveError(true)
         return
       }
       const intent = unsavedIntent

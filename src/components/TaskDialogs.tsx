@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { dueLabel, dueTone, formatDate } from '../lib/dates'
 import { hasDraftChanges } from '../lib/draftChanges'
 import { validateTaskTitle } from '../lib/titleValidation'
@@ -52,11 +52,8 @@ export function CreateTaskDialog({
     setSaving(true)
     setUnsavedError(null)
     try {
-      const ok = await onSubmit()
-      if (ok) setUnsavedOpen(false)
-      else {
-        setUnsavedOpen(false)
-      }
+      await onSubmit()
+      setUnsavedOpen(false)
     } catch (err) {
       setUnsavedError(err instanceof Error ? err.message : 'Kunde inte spara aktiviteten.')
     } finally {
@@ -166,11 +163,20 @@ export function TaskManageDialog({
   const [unsavedIntent, setUnsavedIntent] = useState<'close' | 'cancel-edit' | null>(null)
   const [unsavedError, setUnsavedError] = useState<string | null>(null)
   const [savingUnsaved, setSavingUnsaved] = useState(false)
+  const [awaitingSaveError, setAwaitingSaveError] = useState(false)
   const tone = dueTone(task.due_date)
   const due = dueLabel(task.due_date)
-  const error = localError ?? formError
+  const error = localError ?? formError ?? confirmError
   const dirty = mode === 'edit' && hasDraftChanges(draft, baseline)
   const blocked = busy || savingUnsaved
+
+  useEffect(() => {
+    if (!awaitingSaveError) return
+    setAwaitingSaveError(false)
+    if (!formError && !confirmError) {
+      setLocalError('Kunde inte spara aktiviteten.')
+    }
+  }, [awaitingSaveError, formError, confirmError])
 
   function closeFully() {
     onClose()
@@ -229,7 +235,7 @@ export function TaskManageDialog({
       const ok = await onSave(draft)
       if (!ok) {
         setUnsavedIntent(null)
-        setLocalError('Kunde inte spara aktiviteten.')
+        setAwaitingSaveError(true)
         return
       }
       const intent = unsavedIntent
