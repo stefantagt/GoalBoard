@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
+import { DeadlineBadge, deadlineRowClass } from '../components/DeadlineBadge'
 import { GoalFields, goalToDraft } from '../components/forms'
 import { GoalProgress } from '../components/GoalProgress'
 import {
@@ -12,6 +13,7 @@ import { TaskRow } from '../components/TaskRow'
 import { Button, Card, ConfirmDialog, Dialog, ErrorNote, PageHeader, StatusBadge, UnsavedChangesDialog, usePageTitle } from '../components/ui'
 import { useBoard } from '../data/BoardProvider'
 import { formatDate } from '../lib/dates'
+import { getDeadlineInfo } from '../lib/deadlineStatus'
 import { hasDraftChanges } from '../lib/draftChanges'
 import { categoryLabel, goalStatusLabel, projectStatusLabel } from '../lib/labels'
 import { milestonesFor, projectsForGoal, tasksFor } from '../lib/select'
@@ -60,6 +62,8 @@ export function GoalDetailPage() {
   }
 
   const currentGoal = goal
+  const goalDeadline = getDeadlineInfo(currentGoal.target_date, currentGoal.status === 'completed')
+  const goalSurface = deadlineRowClass(goalDeadline.status)
   const allTasksDone = tasks.length > 0 && tasks.every((task) => task.completed)
   const liveMilestone = viewingMilestone
     ? milestones.find((item) => item.id === viewingMilestone.id) ?? viewingMilestone
@@ -224,7 +228,7 @@ export function GoalDetailPage() {
         }
       />
 
-      <Card>
+      <Card className={goalSurface}>
         <GoalProgress milestones={milestones} tasks={tasks} status={currentGoal.status} />
         <p className="mt-3 text-xs leading-5 text-muted">
           Delmål och aktiviteter räknas var för sig. Ett mål utan båda är 0 %, eller 100 % när status är uppnått.
@@ -236,7 +240,13 @@ export function GoalDetailPage() {
           </div>
           <div>
             <dt className="text-muted">Måldatum</dt>
-            <dd>{formatDate(currentGoal.target_date)}</dd>
+            <dd className="mt-0.5">
+              <DeadlineBadge
+                date={currentGoal.target_date}
+                completed={currentGoal.status === 'completed'}
+                showEmpty
+              />
+            </dd>
           </div>
           <div>
             <dt className="text-muted">Varför</dt>
@@ -361,6 +371,17 @@ export function GoalDetailPage() {
               setConfirmError(null)
             }}
           >
+            <div
+              className={`rounded-2xl px-4 py-3 ${deadlineRowClass(getDeadlineInfo(draft.target_date || null, draft.status === 'completed').status) || 'bg-paper'}`}
+            >
+              <p className="text-xs text-muted">Måldatum</p>
+              <DeadlineBadge
+                date={draft.target_date || null}
+                completed={draft.status === 'completed'}
+                showEmpty
+                className="mt-1"
+              />
+            </div>
             <GoalFields draft={draft} onChange={setDraft} />
             {error ? <ErrorNote>{error}</ErrorNote> : null}
             <div className="flex flex-wrap gap-2">

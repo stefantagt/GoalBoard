@@ -69,7 +69,14 @@ export function PageHeader({
 }
 
 export function Card({ children, className = '' }: { children: ReactNode; className?: string }) {
-  return <section className={`rounded-3xl border border-line bg-card p-5 shadow-[0_1px_0_rgba(28,25,23,0.03)] ${className}`}>{children}</section>
+  const hasBg = /\bbg-/.test(className)
+  return (
+    <section
+      className={`rounded-3xl border border-line p-5 shadow-[0_1px_0_rgba(28,25,23,0.03)] ${hasBg ? '' : 'bg-card'} ${className}`}
+    >
+      {children}
+    </section>
+  )
 }
 
 export function ProgressBar({ value }: { value: number }) {

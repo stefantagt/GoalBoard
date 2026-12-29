@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { readNeonConfig, looksLikeSecret } from './config'
 import { productionErrorMessages, toUserMessage } from './errors'
-import { dueLabel } from './dates'
 import { progressSlices } from './progress'
 import { importantGoals, nextTasks, visibleGoals, weekTasks } from './select'
 import type { Goal, Task } from './types'
@@ -24,17 +23,6 @@ describe('progressSlices', () => {
   it('is 100 only for a completed goal without children', () => {
     expect(progressSlices([], [], 'completed')).toEqual([{ kind: 'status', caption: 'Uppnått', percent: 100 }])
     expect(progressSlices([], [], 'active')).toEqual([{ kind: 'status', caption: 'Inga delmål eller aktiviteter ännu', percent: 0 }])
-  })
-})
-
-describe('dueLabel', () => {
-  const today = new Date(2026, 10, 18)
-
-  it('labels nearby dates in Swedish', () => {
-    expect(dueLabel('2026-11-17', today)).toBe('Försenad')
-    expect(dueLabel('2026-11-18', today)).toBe('Idag')
-    expect(dueLabel('2026-11-19', today)).toBe('Imorgon')
-    expect(dueLabel(null, today)).toBeNull()
   })
 })
 

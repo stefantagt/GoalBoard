@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { ExternalLink, FolderGit2 } from 'lucide-react'
+import { DeadlineBadge } from './DeadlineBadge'
 import { GoalProgress } from './GoalProgress'
 import { featureList, inventorySummary, languageParts } from '../lib/projectImport'
 import { formatDate } from '../lib/dates'
@@ -115,7 +116,9 @@ function LinkedGoal({ goal, milestones, tasks }: { goal: Goal; milestones: Miles
         </div>
         <div>
           <dt className="text-muted">Måldatum</dt>
-          <dd>{formatDate(goal.target_date)}</dd>
+          <dd className="mt-0.5">
+            <DeadlineBadge date={goal.target_date} completed={goal.status === 'completed'} showEmpty />
+          </dd>
         </div>
       </dl>
       <div className="mt-3">

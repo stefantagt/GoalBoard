@@ -1,6 +1,7 @@
 import { StickyNote } from 'lucide-react'
-import { dueLabel, dueTone } from '../lib/dates'
+import { getDeadlineInfo } from '../lib/deadlineStatus'
 import type { Task } from '../lib/types'
+import { DeadlineBadge, deadlineRowClass } from './DeadlineBadge'
 
 type TaskRowProps = {
   task: Task
@@ -11,13 +12,13 @@ type TaskRowProps = {
 
 /** Compact activity row: checkbox and clickable text are siblings (never nested). */
 export function TaskRow({ task, meta, onToggleCompleted, onOpen }: TaskRowProps) {
-  const tone = dueTone(task.due_date)
-  const due = dueLabel(task.due_date)
+  const info = getDeadlineInfo(task.due_date, task.completed)
   const hasNotes = Boolean(task.notes.trim())
-  const showHints = Boolean(due || task.week_focus || hasNotes)
+  const showHints = Boolean(info.dateLabel || task.week_focus || hasNotes)
+  const surface = deadlineRowClass(info.status)
 
   return (
-    <li className="flex items-start gap-3 py-3">
+    <li className={`-mx-2 flex items-start gap-3 rounded-2xl px-2 py-3 ${surface}`.trim()}>
       <input
         type="checkbox"
         className="mt-1 h-5 w-5 shrink-0"
@@ -27,7 +28,7 @@ export function TaskRow({ task, meta, onToggleCompleted, onOpen }: TaskRowProps)
       />
       <button
         type="button"
-        className="min-w-0 flex-1 rounded-xl px-1 py-0.5 text-left transition hover:bg-paper-deep focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage/30"
+        className="min-w-0 flex-1 rounded-xl px-1 py-0.5 text-left transition hover:bg-paper-deep/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage/30"
         onClick={onOpen}
       >
         <span className={`block text-sm font-medium ${task.completed ? 'text-muted line-through' : ''}`}>
@@ -35,13 +36,11 @@ export function TaskRow({ task, meta, onToggleCompleted, onOpen }: TaskRowProps)
         </span>
         {meta ? <span className="mt-0.5 block text-xs text-muted">{meta}</span> : null}
         {showHints ? (
-          <span className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted">
-            {due ? (
-              <span className={tone === 'overdue' && !task.completed ? 'text-rose' : undefined}>{due}</span>
-            ) : null}
+          <span className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
+            {info.dateLabel ? <DeadlineBadge date={task.due_date} completed={task.completed} className="text-xs" /> : null}
             {task.week_focus ? <span className="text-sage-deep">Veckans fokus</span> : null}
             {hasNotes ? (
-              <span className="inline-flex items-center gap-1">
+              <span className="inline-flex items-center gap-1 text-muted">
                 <StickyNote className="h-3 w-3" aria-hidden />
                 Anteckning
               </span>
