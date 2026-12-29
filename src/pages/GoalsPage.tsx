@@ -1,19 +1,22 @@
 import { useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
+import { DeadlineBadge } from '../components/DeadlineBadge'
 import { GoalFields } from '../components/forms'
 import { GoalProgress } from '../components/GoalProgress'
 import { Button, Dialog, EmptyState, ErrorNote, PageHeader, StatusBadge, UnsavedChangesDialog, usePageTitle } from '../components/ui'
 import { useBoard } from '../data/BoardProvider'
+import { getDeadlineInfo } from '../lib/deadlineStatus'
 import { categoryLabel, goalCategories, goalStatusLabel } from '../lib/labels'
 import { hasDraftChanges } from '../lib/draftChanges'
 import { milestonesFor, tasksFor, visibleGoals } from '../lib/select'
+import { useToday } from '../lib/useToday'
 import { emptyGoalDraft, type GoalCategory, type GoalDraft } from '../lib/types'
-import { formatDate } from '../lib/dates'
 import { parseGoalStatusParam } from '../lib/urls'
 import { validateGoalTitle } from '../lib/titleValidation'
 
 export function GoalsPage() {
   usePageTitle('Mål')
+  const today = useToday()
   const board = useBoard()
   const [params, setParams] = useSearchParams()
   const [category, setCategory] = useState<GoalCategory | 'alla'>('alla')
@@ -114,33 +117,47 @@ export function GoalsPage() {
         />
       ) : (
         <div className="grid gap-3">
-          {visible.map((goal) => (
-            <Link
-              key={goal.id}
-              to={`/mal/${goal.id}`}
-              className="block rounded-3xl border border-line bg-card p-5 shadow-[0_1px_0_rgba(28,25,23,0.03)] transition hover:border-sage/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage/40"
-            >
-              <div className="flex items-start justify-between gap-3">
-                <div className="min-w-0 flex-1">
-                  <p className="text-xs text-muted">{categoryLabel(goal.category)}</p>
-                  <h2 className="mt-1 text-lg font-medium">{goal.title}</h2>
+          {visible.map((goal) => {
+            const deadline = getDeadlineInfo(goal.target_date, goal.status === 'completed', today)
+            return (
+              <Link
+                key={goal.id}
+                to={`/mal/${goal.id}`}
+                className={`block rounded-3xl border border-line p-5 shadow-[0_1px_0_rgba(28,25,23,0.03)] transition hover:border-sage/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage/40 ${deadline.rowClass || 'bg-card'}`}
+              >
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0 flex-1">
+                    <p className={`text-xs ${deadline.metaTextClass}`}>{categoryLabel(goal.category)}</p>
+                    <h2 className="mt-1 text-lg font-medium">{goal.title}</h2>
+                  </div>
+                  <StatusBadge status={goal.status} label={goalStatusLabel(goal.status)} />
                 </div>
-                <StatusBadge status={goal.status} label={goalStatusLabel(goal.status)} />
-              </div>
-              {goal.description ? (
-                <p className="mt-3 line-clamp-2 text-sm leading-6 text-muted">{goal.description}</p>
-              ) : null}
-              <div className="mt-4">
-                <GoalProgress
-                  milestones={milestonesFor(board.snapshot?.milestones ?? [], goal.id)}
-                  tasks={tasksFor(board.snapshot?.tasks ?? [], goal.id)}
-                  status={goal.status}
-                  compact
-                />
-                <p className="mt-2 text-xs text-muted">Måldatum {formatDate(goal.target_date)}</p>
-              </div>
-            </Link>
-          ))}
+                {goal.description ? (
+                  <p className={`mt-3 line-clamp-2 text-sm leading-6 ${deadline.metaTextClass}`}>
+                    {goal.description}
+                  </p>
+                ) : null}
+                <div className="mt-4">
+                  <GoalProgress
+                    milestones={milestonesFor(board.snapshot?.milestones ?? [], goal.id)}
+                    tasks={tasksFor(board.snapshot?.tasks ?? [], goal.id)}
+                    status={goal.status}
+                    compact
+                  />
+                  <p className="mt-2 flex flex-wrap items-baseline gap-x-2 text-xs">
+                    <span className={deadline.metaTextClass}>Måldatum</span>
+                    <DeadlineBadge
+                      date={goal.target_date}
+                      completed={goal.status === 'completed'}
+                      today={today}
+                      showEmpty
+                      className="text-xs"
+                    />
+                  </p>
+                </div>
+              </Link>
+            )
+          })}
         </div>
       )}
 

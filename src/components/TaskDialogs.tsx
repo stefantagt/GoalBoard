@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react'
-import { dueLabel, dueTone, formatDate } from '../lib/dates'
 import { hasDraftChanges } from '../lib/draftChanges'
 import { validateTaskTitle } from '../lib/titleValidation'
 import type { Task } from '../lib/types'
+import { getDeadlineInfo } from '../lib/deadlineStatus'
+import { useToday } from '../lib/useToday'
+import { DeadlineBadge } from './DeadlineBadge'
 import { Button, ConfirmDialog, Dialog, ErrorNote, Field, UnsavedChangesDialog, fieldClass } from './ui'
 
 export type TaskDraft = { title: string; notes: string; dueDate: string }
@@ -164,8 +166,8 @@ export function TaskManageDialog({
   const [unsavedError, setUnsavedError] = useState<string | null>(null)
   const [savingUnsaved, setSavingUnsaved] = useState(false)
   const [awaitingSaveError, setAwaitingSaveError] = useState(false)
-  const tone = dueTone(task.due_date)
-  const due = dueLabel(task.due_date)
+  const today = useToday()
+  const deadline = getDeadlineInfo(task.due_date, task.completed, today)
   const error = localError ?? formError ?? confirmError
   const dirty = mode === 'edit' && hasDraftChanges(draft, baseline)
   const blocked = busy || savingUnsaved
@@ -256,14 +258,18 @@ export function TaskManageDialog({
       <Dialog title={mode === 'edit' ? 'Redigera aktivitet' : 'Aktivitet'} onClose={requestClose}>
         {mode === 'view' ? (
           <div className="grid gap-5">
-            <div>
-              <h3 className={`text-lg font-medium ${task.completed ? 'text-muted line-through' : ''}`}>
+            <div className={`rounded-2xl px-4 py-3 ${deadline.rowClass || 'bg-paper'}`}>
+              <h3
+                className={`text-lg font-medium ${
+                  task.completed ? `${deadline.metaTextClass} line-through` : ''
+                }`}
+              >
                 {task.title}
               </h3>
-              {goalTitle ? <p className="mt-1 text-sm text-muted">{goalTitle}</p> : null}
-              <p className={`mt-2 text-sm ${tone === 'overdue' && !task.completed ? 'text-rose' : 'text-muted'}`}>
-                {due ?? (task.due_date ? formatDate(task.due_date) : 'Inget datum')}
-              </p>
+              {goalTitle ? <p className={`mt-1 text-sm ${deadline.metaTextClass}`}>{goalTitle}</p> : null}
+              <div className="mt-2">
+                <DeadlineBadge date={task.due_date} completed={task.completed} today={today} showEmpty />
+              </div>
             </div>
 
             {task.notes.trim() ? (
