@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
-import { DeadlineBadge, deadlineRowClass } from '../components/DeadlineBadge'
+import { DeadlineBadge } from '../components/DeadlineBadge'
 import { GoalFields, goalToDraft } from '../components/forms'
 import { GoalProgress } from '../components/GoalProgress'
 import {
@@ -17,12 +17,14 @@ import { getDeadlineInfo } from '../lib/deadlineStatus'
 import { hasDraftChanges } from '../lib/draftChanges'
 import { categoryLabel, goalStatusLabel, projectStatusLabel } from '../lib/labels'
 import { milestonesFor, projectsForGoal, tasksFor } from '../lib/select'
+import { useToday } from '../lib/useToday'
 import { validateGoalTitle, validateMilestoneTitle, validateTaskTitle } from '../lib/titleValidation'
 import type { GoalDraft, Milestone, Task } from '../lib/types'
 
 export function GoalDetailPage() {
   const { goalId = '' } = useParams()
   const navigate = useNavigate()
+  const today = useToday()
   const board = useBoard()
   const goal = board.snapshot?.goals.find((item) => item.id === goalId)
   const milestones = milestonesFor(board.snapshot?.milestones ?? [], goalId)
@@ -62,14 +64,16 @@ export function GoalDetailPage() {
   }
 
   const currentGoal = goal
-  const goalDeadline = getDeadlineInfo(currentGoal.target_date, currentGoal.status === 'completed')
-  const goalSurface = deadlineRowClass(goalDeadline.status)
+  const goalDeadline = getDeadlineInfo(currentGoal.target_date, currentGoal.status === 'completed', today)
   const allTasksDone = tasks.length > 0 && tasks.every((task) => task.completed)
   const liveMilestone = viewingMilestone
     ? milestones.find((item) => item.id === viewingMilestone.id) ?? viewingMilestone
     : null
   const liveTask = viewingTask
     ? tasks.find((item) => item.id === viewingTask.id) ?? viewingTask
+    : null
+  const draftDeadline = draft
+    ? getDeadlineInfo(draft.target_date || null, draft.status === 'completed', today)
     : null
 
   async function run(action: () => Promise<void>) {
@@ -228,28 +232,29 @@ export function GoalDetailPage() {
         }
       />
 
-      <Card className={goalSurface}>
+      <Card className={goalDeadline.rowClass}>
         <GoalProgress milestones={milestones} tasks={tasks} status={currentGoal.status} />
-        <p className="mt-3 text-xs leading-5 text-muted">
+        <p className={`mt-3 text-xs leading-5 ${goalDeadline.metaTextClass}`}>
           Delmål och aktiviteter räknas var för sig. Ett mål utan båda är 0 %, eller 100 % när status är uppnått.
         </p>
         <dl className="mt-5 grid gap-3 text-sm sm:grid-cols-3">
           <div>
-            <dt className="text-muted">Start</dt>
+            <dt className={goalDeadline.metaTextClass}>Start</dt>
             <dd>{formatDate(currentGoal.start_date)}</dd>
           </div>
           <div>
-            <dt className="text-muted">Måldatum</dt>
+            <dt className={goalDeadline.metaTextClass}>Måldatum</dt>
             <dd className="mt-0.5">
               <DeadlineBadge
                 date={currentGoal.target_date}
                 completed={currentGoal.status === 'completed'}
+                today={today}
                 showEmpty
               />
             </dd>
           </div>
           <div>
-            <dt className="text-muted">Varför</dt>
+            <dt className={goalDeadline.metaTextClass}>Varför</dt>
             <dd>{currentGoal.why_important || 'Inte ifyllt'}</dd>
           </div>
         </dl>
@@ -371,13 +376,12 @@ export function GoalDetailPage() {
               setConfirmError(null)
             }}
           >
-            <div
-              className={`rounded-2xl px-4 py-3 ${deadlineRowClass(getDeadlineInfo(draft.target_date || null, draft.status === 'completed').status) || 'bg-paper'}`}
-            >
-              <p className="text-xs text-muted">Måldatum</p>
+            <div className={`rounded-2xl px-4 py-3 ${draftDeadline?.rowClass || 'bg-paper'}`}>
+              <p className={`text-xs ${draftDeadline?.metaTextClass ?? 'text-muted'}`}>Måldatum</p>
               <DeadlineBadge
                 date={draft.target_date || null}
                 completed={draft.status === 'completed'}
+                today={today}
                 showEmpty
                 className="mt-1"
               />

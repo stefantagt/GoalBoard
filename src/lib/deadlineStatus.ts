@@ -53,23 +53,29 @@ export function deadlineRelativeLabel(status: DeadlineStatus, days: number | nul
   return `${days} dagar kvar`
 }
 
-/** Ljus bakgrundston för kort/rad. Tom sträng när ingen ton ska användas. */
-export function deadlineSurfaceClass(status: DeadlineStatus): string {
+/**
+ * Ljus bakgrundston för kort/rad (enda källan för ytkklass).
+ * Tom sträng när ingen ton ska användas.
+ */
+export function deadlineRowClass(status: DeadlineStatus): string {
   switch (status) {
     case 'green':
-      return 'bg-sage-soft'
+      return 'bg-sage-soft/80'
     case 'yellow':
-      return 'bg-amber-soft'
+      return 'bg-amber-soft/80'
     case 'red':
-      return 'bg-rose-soft'
+      return 'bg-rose-soft/80'
     case 'done':
-      return 'bg-paper-deep'
+      return 'bg-paper-deep/70'
     case 'none':
       return ''
   }
 }
 
-/** Textfärg med WCAG AA-kontrast mot respektive soft-bakgrund. */
+/**
+ * Textfärg med WCAG AA-kontrast (≥4,5:1) mot respektive soft-bakgrund.
+ * Använder muted-strong (inte muted) på neutrala/tonade ytor.
+ */
 export function deadlineTextClass(status: DeadlineStatus): string {
   switch (status) {
     case 'green':
@@ -80,8 +86,13 @@ export function deadlineTextClass(status: DeadlineStatus): string {
       return 'text-rose'
     case 'done':
     case 'none':
-      return 'text-muted'
+      return 'text-muted-strong'
   }
+}
+
+/** Sekundär text (meta, etiketter) på tonad yta – AA mot soft-bakgrunder. */
+export function deadlineMetaTextClass(status: DeadlineStatus): string {
+  return status === 'none' ? 'text-muted' : 'text-muted-strong'
 }
 
 export type DeadlineInfo = {
@@ -89,8 +100,9 @@ export type DeadlineInfo = {
   days: number | null
   dateLabel: string | null
   relativeLabel: string | null
-  surfaceClass: string
+  rowClass: string
   textClass: string
+  metaTextClass: string
 }
 
 /** Samlad info för UI: status, etiketter och Tailwind-klasser. */
@@ -106,7 +118,8 @@ export function getDeadlineInfo(
     days,
     dateLabel: date ? formatDate(date) : null,
     relativeLabel: deadlineRelativeLabel(status, days),
-    surfaceClass: deadlineSurfaceClass(status),
+    rowClass: deadlineRowClass(status),
     textClass: deadlineTextClass(status),
+    metaTextClass: deadlineMetaTextClass(status),
   }
 }

@@ -3,9 +3,11 @@ import { Link } from 'react-router-dom'
 import { ExternalLink, FolderGit2 } from 'lucide-react'
 import { DeadlineBadge } from './DeadlineBadge'
 import { GoalProgress } from './GoalProgress'
-import { featureList, inventorySummary, languageParts } from '../lib/projectImport'
 import { formatDate } from '../lib/dates'
+import { getDeadlineInfo } from '../lib/deadlineStatus'
+import { featureList, inventorySummary, languageParts } from '../lib/projectImport'
 import { goalStatusLabel } from '../lib/labels'
+import { useToday } from '../lib/useToday'
 import type { Goal, Milestone, Project, Task } from '../lib/types'
 import { safeHttpUrl } from '../lib/urls'
 import { StatusBadge } from './ui'
@@ -101,23 +103,30 @@ export function LanguageLine({
 }
 
 function LinkedGoal({ goal, milestones, tasks }: { goal: Goal; milestones: Milestone[]; tasks: Task[] }) {
+  const today = useToday()
+  const deadline = getDeadlineInfo(goal.target_date, goal.status === 'completed', today)
   const goalMilestones = milestones.filter((milestone) => milestone.goal_id === goal.id)
   const goalTasks = tasks.filter((task) => task.goal_id === goal.id)
   return (
-    <div>
+    <div className={`rounded-2xl px-3 py-3 ${deadline.rowClass || 'bg-transparent'}`.trim()}>
       <div className="flex items-start justify-between gap-3">
         <Link to={`/mal/${goal.id}`} className="font-medium">{goal.title}</Link>
         <StatusBadge status={goal.status} label={goalStatusLabel(goal.status)} />
       </div>
       <dl className="mt-3 grid gap-2 sm:grid-cols-2">
         <div>
-          <dt className="text-muted">Start</dt>
+          <dt className={deadline.metaTextClass}>Start</dt>
           <dd>{formatDate(goal.start_date)}</dd>
         </div>
         <div>
-          <dt className="text-muted">Måldatum</dt>
+          <dt className={deadline.metaTextClass}>Måldatum</dt>
           <dd className="mt-0.5">
-            <DeadlineBadge date={goal.target_date} completed={goal.status === 'completed'} showEmpty />
+            <DeadlineBadge
+              date={goal.target_date}
+              completed={goal.status === 'completed'}
+              today={today}
+              showEmpty
+            />
           </dd>
         </div>
       </dl>
@@ -127,7 +136,12 @@ function LinkedGoal({ goal, milestones, tasks }: { goal: Goal; milestones: Miles
       {goalMilestones.length > 0 ? (
         <ul className="mt-3">
           {goalMilestones.map((milestone) => (
-            <li key={milestone.id} className={milestone.completed ? 'text-muted line-through' : ''}>{milestone.title}</li>
+            <li
+              key={milestone.id}
+              className={milestone.completed ? `${deadline.metaTextClass} line-through` : ''}
+            >
+              {milestone.title}
+            </li>
           ))}
         </ul>
       ) : null}
