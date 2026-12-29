@@ -39,7 +39,43 @@ export default defineConfig({
     __APP_VERSION__: JSON.stringify(packageJson.version),
   },
   test: {
-    environment: 'node',
-    include: ['src/**/*.test.ts'],
+    projects: [
+      {
+        extends: true,
+        test: {
+          name: 'unit',
+          environment: 'node',
+          include: ['src/**/*.test.ts'],
+          exclude: ['src/**/*.tz.test.ts', 'src/**/*.dst.test.ts'],
+        },
+      },
+      {
+        extends: true,
+        test: {
+          name: 'tz-west',
+          environment: 'node',
+          env: { TZ: 'America/Los_Angeles' },
+          include: ['src/lib/deadlineStatus.tz.test.ts'],
+        },
+      },
+      {
+        extends: true,
+        test: {
+          name: 'tz-east',
+          environment: 'node',
+          env: { TZ: 'Asia/Tokyo' },
+          include: ['src/lib/deadlineStatus.tz.test.ts'],
+        },
+      },
+      {
+        extends: true,
+        test: {
+          name: 'tz-stockholm',
+          environment: 'node',
+          env: { TZ: 'Europe/Stockholm' },
+          include: ['src/lib/deadlineStatus.dst.test.ts'],
+        },
+      },
+    ],
   },
 })

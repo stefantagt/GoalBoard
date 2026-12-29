@@ -6,21 +6,33 @@ type DeadlineBadgeProps = {
   completed?: boolean
   /** Visa "Inget datum" när datum saknas. Standard: dölj helt. */
   showEmpty?: boolean
-  /** Override för tester / synkad "idag" från förälder. */
+  /** Synkad "idag" från förälder – undviker egen useToday-timer. */
   today?: Date
   className?: string
 }
 
+type DeadlineBadgeViewProps = Omit<DeadlineBadgeProps, 'today'> & { today: Date }
+
 /** Datum + relativ status ("5 dagar kvar") med textfärg utifrån trafikljus. */
-export function DeadlineBadge({
+export function DeadlineBadge(props: DeadlineBadgeProps) {
+  if (props.today) {
+    return <DeadlineBadgeView {...props} today={props.today} />
+  }
+  return <DeadlineBadgeWithToday {...props} />
+}
+
+function DeadlineBadgeWithToday(props: Omit<DeadlineBadgeProps, 'today'>) {
+  const today = useToday()
+  return <DeadlineBadgeView {...props} today={today} />
+}
+
+function DeadlineBadgeView({
   date,
   completed = false,
   showEmpty = false,
-  today: todayProp,
+  today,
   className = '',
-}: DeadlineBadgeProps) {
-  const todayFromHook = useToday()
-  const today = todayProp ?? todayFromHook
+}: DeadlineBadgeViewProps) {
   const info = getDeadlineInfo(date, completed, today)
 
   if (info.status === 'none') {

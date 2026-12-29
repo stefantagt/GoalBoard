@@ -165,7 +165,7 @@ function TaskList({
             >
               <span className="min-w-0">
                 <span
-                  className={`block truncate text-sm font-medium sm:whitespace-normal ${
+                  className={`block min-w-0 break-words text-sm font-medium ${
                     task.completed ? `${deadline.metaTextClass} line-through` : ''
                   }`}
                 >

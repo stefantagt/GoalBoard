@@ -18,7 +18,7 @@ export function GoalProgress({
     <div className="grid gap-3">
       {slices.map((slice) => (
         <div key={slice.kind}>
-          <div className={`mb-2 flex justify-between text-muted ${compact ? 'text-xs' : 'text-sm'}`}>
+          <div className={`mb-2 flex justify-between text-muted-strong ${compact ? 'text-xs' : 'text-sm'}`}>
             <span>{slice.caption}</span>
             <span>{slice.percent}%</span>
           </div>

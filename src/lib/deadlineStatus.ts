@@ -90,9 +90,12 @@ export function deadlineTextClass(status: DeadlineStatus): string {
   }
 }
 
-/** Sekundär text (meta, etiketter) på tonad yta – AA mot soft-bakgrunder. */
-export function deadlineMetaTextClass(status: DeadlineStatus): string {
-  return status === 'none' ? 'text-muted' : 'text-muted-strong'
+/**
+ * Sekundär text (meta, etiketter) – alltid muted-strong så AA (≥4,5:1)
+ * håller även på vita kort vid hovring (`hover:bg-ink/[0.04]`).
+ */
+export function deadlineMetaTextClass(_status: DeadlineStatus): string {
+  return 'text-muted-strong'
 }
 
 export type DeadlineInfo = {
